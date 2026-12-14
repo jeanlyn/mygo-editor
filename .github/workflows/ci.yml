@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  test-and-cross-build:
+    runs-on: ubuntu-latest
+    env:
+      CGO_ENABLED: "0"
+      GOTOOLCHAIN: auto
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Run Unit & Headless UI Tests
+        run: go test -count=1 -v ./...
+
+      - name: Run Release Script Tests
+        run: python3 -m unittest discover -s scripts -p "test_*.py" -v
+
+      - name: Cross-Compile Verification (macOS / Windows / Linux)
+        run: |
+          GOOS=darwin  GOARCH=arm64 go build -tags mygo_noinspector -ldflags="-s -w" -o /tmp/mygo-editor-darwin-arm64 .
+          GOOS=darwin  GOARCH=amd64 go build -tags mygo_noinspector -ldflags="-s -w" -o /tmp/mygo-editor-darwin-amd64 .
+          GOOS=windows GOARCH=amd64 go build -tags "mygo_noinspector mygo_nowebview" -ldflags="-H=windowsgui -s -w" -o /tmp/mygo-editor-windows-amd64.exe .
+          GOOS=linux   GOARCH=amd64 go build -tags mygo_noinspector -ldflags="-s -w" -o /tmp/mygo-editor-linux-amd64 .
+          GOOS=linux   GOARCH=arm64 go build -tags mygo_noinspector -ldflags="-s -w" -o /tmp/mygo-editor-linux-arm64 .
+          ls -lh /tmp/mygo-editor-*

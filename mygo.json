@@ -1,0 +1,25 @@
+{
+  "name": "MyGo Editor",
+  "slug": "mygo-editor",
+  "identifier": "io.github.jeanlyn.mygo-editor",
+  "version": "0.2.0",
+  "out": "build",
+  "icon": "resources/icon.png",
+  "linux": {
+    "webview": false
+  },
+  "fileAssociations": [
+    {
+      "ext": ["md", "markdown", "txt", "go", "js", "ts", "json", "py", "rs", "yaml", "yml", "toml", "sql", "sh"],
+      "name": "Source & Markdown Document",
+      "mimeType": "text/plain",
+      "role": "Editor"
+    },
+    {
+      "ext": ["png", "jpg", "jpeg", "gif", "webp", "bmp"],
+      "name": "Image File",
+      "mimeType": "image/png",
+      "role": "Viewer"
+    }
+  ]
+}

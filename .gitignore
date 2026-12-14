@@ -3,4 +3,5 @@
 /mygo-editor.exe
 .DS_Store
 /dist/
+/release-assets/
 __pycache__/

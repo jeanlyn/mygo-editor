@@ -1,0 +1,288 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.2.0)"
+        required: true
+        default: "v0.2.0"
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      CGO_ENABLED: "0"
+      GOTOOLCHAIN: auto
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: go vet ./...
+      - run: go test -count=1 ./...
+      - run: python3 -m unittest discover -s scripts -p "test_*.py" -v
+
+  build:
+    needs: test
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            platform: darwin/arm64
+            name: macos-arm64
+            goflags: "-tags=mygo_noinspector"
+          - runner: macos-15
+            platform: darwin/amd64
+            name: macos-amd64
+            goflags: "-tags=mygo_noinspector"
+          - runner: ubuntu-latest
+            platform: windows/amd64
+            name: windows-amd64
+            goflags: "-tags=mygo_noinspector,mygo_nowebview"
+          - runner: ubuntu-latest
+            platform: linux/amd64
+            name: linux-amd64
+            goflags: "-tags=mygo_noinspector"
+          - runner: ubuntu-latest
+            platform: linux/arm64
+            name: linux-arm64
+            goflags: "-tags=mygo_noinspector"
+
+    env:
+      CGO_ENABLED: "0"
+      GOTOOLCHAIN: auto
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install NSIS for Windows Per-User Installer
+        if: startsWith(matrix.platform, 'windows/') && runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nsis
+
+      - name: Resolve Release Version
+        id: ver
+        shell: bash
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          VER="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+
+      - name: Ensure App Icon Exists
+        shell: bash
+        run: |
+          if [ ! -f resources/icon.png ]; then
+            go run ./scripts/genicon -out resources/icon.png
+          fi
+
+      - name: Sync Version & Optional Signed Update Config into mygo.json
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ steps.ver.outputs.version }}
+          GITHUB_REPO: ${{ github.repository }}
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+        run: |
+          python3 - <<'PY'
+          import base64
+          import json
+          import os
+          import re
+          import subprocess
+
+          ver = os.environ["RELEASE_VERSION"]
+          repo = os.environ["GITHUB_REPO"]
+          priv = os.environ.get("MYGO_UPDATER_PRIVATE_KEY", "").strip()
+
+          with open("mygo.json", "r", encoding="utf-8") as f:
+              cfg = json.load(f)
+
+          cfg["version"] = ver
+
+          if priv:
+              raw = base64.b64decode(priv)
+              if len(raw) != 64:
+                  raise SystemExit(f"Invalid MYGO_UPDATER_PRIVATE_KEY length: {len(raw)} bytes (expected 64)")
+              derived_pub = base64.b64encode(raw[32:]).decode("ascii")
+              updates = cfg.setdefault("updates", {})
+              if not updates.get("publicKey"):
+                  updates["publicKey"] = derived_pub
+              if not updates.get("github") and not updates.get("url"):
+                  updates["github"] = repo
+
+              has_section = False
+              if os.path.exists("CHANGELOG.md"):
+                  with open("CHANGELOG.md", "r", encoding="utf-8") as cf:
+                      cl_text = cf.read()
+                  pat = rf"^##\s+\[?v?{re.escape(ver)}\]?(?:\s|$)"
+                  has_section = re.search(pat, cl_text, re.MULTILINE) is not None
+
+              if not has_section:
+                  os.makedirs("build", exist_ok=True)
+                  try:
+                      prev_tag = subprocess.check_output(
+                          ["git", "describe", "--tags", "--abbrev=0", "HEAD^"],
+                          stderr=subprocess.DEVNULL,
+                          text=True,
+                      ).strip()
+                      log_range = f"{prev_tag}..HEAD"
+                  except Exception:
+                      log_range = "-n 15"
+                  try:
+                      commits = subprocess.check_output(
+                          ["git", "log", "--no-merges", "--pretty=format:- %s"] + log_range.split(),
+                          stderr=subprocess.DEVNULL,
+                          text=True,
+                      ).strip()
+                  except Exception:
+                      commits = ""
+                  if not commits:
+                      commits = f"- MyGo Editor v{ver} release."
+                  notes_path = "build/release-notes.md"
+                  with open(notes_path, "w", encoding="utf-8") as nf:
+                      nf.write(f"## {ver}\n\n{commits}\n")
+                  updates["changelog"] = notes_path
+
+          with open("mygo.json", "w", encoding="utf-8") as f:
+              json.dump(cfg, f, indent=2)
+              f.write("\n")
+          PY
+
+      - name: Build Native Package with MyGo
+        shell: bash
+        env:
+          GOFLAGS: ${{ matrix.goflags }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.13 build -platform "${{ matrix.platform }}"
+
+          echo "=== Built outputs ==="
+          find build -maxdepth 4 -ls 2>/dev/null || true
+
+          ARCH_TAG="${{ matrix.name }}"
+          VER_TAG="${{ steps.ver.outputs.tag }}"
+
+          copy_with_arch() {
+            local src="$1"
+            local base
+            base="$(basename "$src")"
+            local dest="$base"
+            if [[ "$base" != update-*.json && "$base" != *.delta && "$base" != *arm64* && "$base" != *amd64* && "$base" != *x86_64* && "$base" != *x64* && "$base" != *universal* ]]; then
+              case "$base" in
+                *.tar.gz) dest="${base%.tar.gz}-${ARCH_TAG}.tar.gz" ;;
+                *.dmg)    dest="${base%.dmg}-${ARCH_TAG}.dmg" ;;
+                *.zip)    dest="${base%.zip}-${ARCH_TAG}.zip" ;;
+                *.exe)    dest="${base%.exe}-${ARCH_TAG}.exe" ;;
+                *.deb)    dest="${base%.deb}-${ARCH_TAG}.deb" ;;
+                *.rpm)    dest="${base%.rpm}-${ARCH_TAG}.rpm" ;;
+                *)        dest="${base}-${ARCH_TAG}" ;;
+              esac
+            fi
+            cp "$src" "release-assets/${dest}"
+          }
+
+          while IFS= read -r -d '' f; do
+            copy_with_arch "$f"
+          done < <(find build -maxdepth 4 -type f \( \
+            -name '*.dmg' -o -name '*.zip' -o -name '*.exe' -o \
+            -name '*.deb' -o -name '*.rpm' -o -name '*.tar.gz' -o -name '*.AppImage' -o \
+            -name 'update-*.json' -o -name '*.delta' \
+          \) ! -path '*.app/*' -print0)
+
+          if [[ "${{ matrix.platform }}" == darwin/* ]] && ! ls release-assets/*.dmg >/dev/null 2>&1; then
+            while IFS= read -r -d '' appdir; do
+              zipname="MyGo-Editor-${VER_TAG}-${ARCH_TAG}.app.zip"
+              (cd "$(dirname "$appdir")" && ditto -c -k --sequesterRsrc --keepParent "$(basename "$appdir")" "${GITHUB_WORKSPACE}/release-assets/${zipname}")
+            done < <(find build -maxdepth 4 -type d -name '*.app' -print0)
+          fi
+
+          if [ -z "$(ls -A release-assets)" ]; then
+            IFS='/' read -r goos goarch <<< "${{ matrix.platform }}"
+            ext=""
+            ldflags="-s -w"
+            if [ "$goos" = "windows" ]; then
+              ext=".exe"
+              ldflags="-H=windowsgui ${ldflags}"
+            fi
+            GOOS="$goos" GOARCH="$goarch" go build -buildvcs=false -trimpath -ldflags="$ldflags" -o "release-assets/MyGo-Editor-${VER_TAG}-${ARCH_TAG}${ext}" .
+          fi
+
+          ls -lh release-assets/
+
+      - name: Upload Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.name }}
+          path: release-assets/*
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download All Platform Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*
+          path: all-assets
+          merge-multiple: true
+
+      - name: Generate Checksums
+        shell: bash
+        run: |
+          cd all-assets
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
+          name: MyGo Editor ${{ github.event.inputs.tag || github.ref_name }}
+          generate_release_notes: true
+          files: all-assets/*
+          body: |
+            ## MyGo Editor ${{ github.event.inputs.tag || github.ref_name }}
+
+            Pure-Go, GPU-accelerated native desktop code & note editor powered by [MyGo 1.0](https://mygo.run/) (`CGO_ENABLED=0`, zero Electron / zero WebView).
+
+            ### Highlights
+            - **MyGo 1.0 Native Retained UI**: Obsidian-slate Dark & Warm Paper Light themes (`Cmd/Ctrl+Shift+T`), resizable sidebar (`ui.Split`), live tree filter, command palette (`Cmd/Ctrl+K`), font zoom, clickable status bar pills, and toast feedback.
+            - **Inline Image Support**: Paste from clipboard (`Cmd/Ctrl+V` / `Cmd/Ctrl+Shift+V`), insert local images (`Cmd/Ctrl+Shift+I`), drag-and-drop images directly into documents with real-time inline previews, Lightbox zoom, and dedicated Image Viewer tabs.
+            - **Built-in Screenshot & Crop/Annotate Studio**: Cross-platform region (`Cmd/Ctrl+Shift+X`), full-screen, and 3-second delayed capture (pure-Go Win32 GDI on Windows, native `screencapture` on macOS, standard desktop capture tools on Linux) with built-in crop & red highlight box annotations.
+
+            ### Downloads
+            - **macOS (Apple Silicon / Intel)**: `.dmg` / `.app.zip`
+            - **Windows (x64)**: `.exe` / `.zip`
+            - **Linux (x64 / ARM64)**: `.tar.gz` / `.deb`
+
+            ### macOS Gatekeeper Note
+            If macOS shows *"Apple could not verify 'MyGo Editor' is free of malware"*, drag `MyGo Editor.app` to `/Applications` and run:
+            ```bash
+            xattr -cr "/Applications/MyGo Editor.app"
+            ```
+            Or open **System Settings → Privacy & Security** (**系统设置 → 隐私与安全性**) and click **Open Anyway** (**仍要打开**).
