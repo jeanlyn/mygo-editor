@@ -293,6 +293,7 @@ func (e *editorWindow) view() {
 	ui.Shortcut(ui.Cmd, ui.KeyK, e.openPalette)
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyP, e.openPalette)
 	ui.Shortcut(ui.Cmd, ui.KeyB, e.toggleSidebar)
+	ui.Shortcut(ui.Cmd, ui.KeyE, e.toggleLivePreview)
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyT, e.toggleTheme)
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyI, e.insertImageFilesDialog)
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyV, e.pasteImageFromClipboard)
@@ -630,6 +631,31 @@ func (e *editorWindow) editorPaneView(activeTabID *ui.Memo[uint64]) {
 				}).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 			})
 
+			// Obsidian Live Preview toggle (for Markdown & untitled tabs)
+			ui.Show(func() bool {
+				e.rev.Get()
+				return isMarkdownLiveTab(e.model.Active())
+			}, func() {
+				ui.ButtonBase().Label("实时预览").
+					Style(styleStatusPill, s.Dynamic(func() s.Attr {
+						if e.livePreview.Get() {
+							return s.TextColor(s.Palette.Accent)
+						}
+						return s.Attr{}
+					})).
+					Tooltip("切换 Obsidian 实时预览 / Markdown 源码 (" + ui.ShortcutText(ui.Cmd, ui.KeyE) + ")").
+					OnClick(e.toggleLivePreview).
+					Children(func() {
+						ui.Icon(iconEye).Style(styleIcon12)
+						ui.Text(func() string {
+							if e.livePreview.Get() {
+								return "实时预览"
+							}
+							return "源码模式"
+						}).Style(s.FontSize(11), s.NoWrap(true))
+					})
+			})
+
 			// Inline image preview toggle (for text tabs)
 			ui.Show(func() bool {
 				_ = activeTabID.Get()
@@ -700,10 +726,16 @@ func (e *editorWindow) editorPaneView(activeTabID *ui.Memo[uint64]) {
 					e.configureTabEditor(tab)
 					ui.Effect(func() {
 						tab.Code.Version()
+						_ = tab.Code.Selections()
+						_ = tab.Code.Composing()
 						_ = e.inlineImages.Get()
+						_ = e.livePreview.Get()
 						_ = e.imgCacheRev.Get()
+						_ = e.selectedImgKey.Get()
+						_ = e.fontSize.Get()
+						e.rev.Get()
 						ui.Untrack(func() struct{} {
-							tab.Code.SetBlocks(e.buildInlineImageBlocks(tab))
+							e.applyEditorVisuals(tab)
 							return struct{}{}
 						})
 					})
@@ -895,6 +927,14 @@ func (e *editorWindow) paletteView() {
 			{ID: "shot-region", Title: "区域截图", Detail: "框选屏幕区域并裁剪/标注后插入或复制", Keywords: "screenshot capture region snip", Shortcut: command.Shortcut{Mods: ui.Cmd | ui.Shift, Key: ui.KeyX}},
 			{ID: "shot-full", Title: "全屏截图（自动隐藏窗口）", Detail: "短暂隐藏编辑器并截取整个桌面，进入裁剪工作台", Keywords: "screenshot capture fullscreen desktop"},
 			{ID: "shot-delay", Title: "延时 3 秒截图", Detail: "等待 3 秒切换到其他应用后自动截屏", Keywords: "screenshot capture delay timer"},
+			{ID: "toggle-live-preview", Title: "切换 Obsidian 实时预览 / 源码模式", Detail: "Markdown 标题、粗斜体、复选框、表格与图片即写即见", Keywords: "obsidian markdown live preview source", Shortcut: command.Shortcut{Mods: ui.Cmd, Key: ui.KeyE}},
+			{ID: "md-bold", Title: "Markdown: 粗体 (**text**)", Keywords: "markdown bold strong"},
+			{ID: "md-italic", Title: "Markdown: 斜体 (*text*)", Keywords: "markdown italic emphasis"},
+			{ID: "md-code", Title: "Markdown: 行内代码 (`code`)", Keywords: "markdown inline code"},
+			{ID: "md-strike", Title: "Markdown: 删除线 (~~text~~)", Keywords: "markdown strikethrough"},
+			{ID: "md-task", Title: "Markdown: 切换待办复选框 (- [ ])", Keywords: "markdown task todo checkbox"},
+			{ID: "md-table", Title: "Markdown: 插入表格模板", Keywords: "markdown table insert"},
+			{ID: "md-callout", Title: "Markdown: 插入提示引用块", Keywords: "markdown callout quote"},
 			{ID: "toggle-inline-images", Title: "切换编辑器内联图片预览", Keywords: "inline image preview toggle"},
 			{ID: "find", Title: "查找文本", Keywords: "find search", Shortcut: command.Shortcut{Mods: ui.Cmd, Key: ui.KeyF}},
 			{ID: "replace", Title: "查找并替换", Keywords: "replace substitute", Shortcut: command.Shortcut{Mods: ui.Cmd | ui.Alt, Key: ui.KeyF}},
@@ -946,6 +986,22 @@ func (e *editorWindow) paletteView() {
 			e.startScreenshot(CaptureFullScreen)
 		case id == "shot-delay":
 			e.startScreenshot(CaptureDelayed)
+		case id == "toggle-live-preview":
+			e.toggleLivePreview()
+		case id == "md-bold":
+			e.wrapMarkdownSelection("**", "粗体文本")
+		case id == "md-italic":
+			e.wrapMarkdownSelection("*", "斜体文本")
+		case id == "md-code":
+			e.wrapMarkdownSelection("`", "code")
+		case id == "md-strike":
+			e.wrapMarkdownSelection("~~", "删除线")
+		case id == "md-task":
+			e.toggleMarkdownTaskLine()
+		case id == "md-table":
+			e.insertMarkdownTable()
+		case id == "md-callout":
+			e.insertMarkdownCallout()
 		case id == "toggle-inline-images":
 			e.toggleInlineImages()
 		case id == "find":

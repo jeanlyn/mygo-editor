@@ -128,8 +128,18 @@ func TestSaveImageAssetAndOpenImageTab(t *testing.T) {
 	if !strings.Contains(noteTab.Code.Buffer.String(), "assets/") {
 		t.Fatalf("expected relative assets link in buffer, got %q", noteTab.Code.Buffer.String())
 	}
-	if !tt.HasText("120×80") {
-		t.Fatalf("expected inline image preview block with dimensions, texts: %v", tt.Texts())
+	// By default, image info bar (120×80) stays hidden for an uncluttered canvas.
+	if tt.HasText("120×80") {
+		t.Fatalf("image info footer should be hidden until clicked, texts: %v", tt.Texts())
+	}
+	// Clicking the inline image reveals its dimensions and quick action bar.
+	imgLabel := "内联图片: " + strings.TrimSuffix(filepath.Base(saved), filepath.Ext(saved))
+	if err := tt.Click(imgLabel); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("120×80") || !tt.HasText("编辑源码") {
+		t.Fatalf("expected revealed image info bar after click, texts: %v", tt.Texts())
 	}
 
 	// Toggle inline image preview off & back on.

@@ -32,6 +32,8 @@ type editorWindow struct {
 	darkMode       *ui.Signal[bool]
 	fontSize       *ui.Signal[float32]
 	inlineImages   *ui.Signal[bool]
+	livePreview    *ui.Signal[bool]
+	selectedImgKey *ui.Signal[string]
 	treeFilter     *ui.Signal[string]
 	showHidden     *ui.Signal[bool]
 	busySig        *ui.Signal[bool]
@@ -59,6 +61,8 @@ func (e *editorWindow) initSignals() {
 	e.darkMode = ui.NewSignal(true)
 	e.fontSize = ui.NewSignal[float32](14)
 	e.inlineImages = ui.NewSignal(true)
+	e.livePreview = ui.NewSignal(true)
+	e.selectedImgKey = ui.NewSignal("")
 	e.treeFilter = ui.NewSignal("")
 	e.showHidden = ui.NewSignal(true)
 	e.busySig = ui.NewSignal(e.busy)
@@ -308,6 +312,14 @@ func (e *editorWindow) configureTabEditor(t *editorTab) {
 	t.Code.LineHeight = 1.62
 	t.Code.ReadOnly = e.busy
 	t.Code.OnInput = func(ev editor.InputEvent) bool {
+		if e.signalsReady && e.selectedImgKey.Peek() != "" {
+			if ev.Kind == editor.InputPointerDown || ev.Kind == editor.InputText || (ev.Kind == editor.InputKeyDown && ev.Key == ui.KeyEscape) {
+				e.selectedImgKey.Set("")
+				if ev.Kind == editor.InputKeyDown && ev.Key == ui.KeyEscape {
+					return true
+				}
+			}
+		}
 		if (ev.Kind == editor.InputCommand && (ev.Text == "paste" || ev.Text == "pasteAndMatchStyle")) ||
 			(ev.Kind == editor.InputKeyDown && ev.Key == ui.KeyV && ev.Mods == ui.Cmd) {
 			return e.tryInterceptImagePaste(t, false)
@@ -702,6 +714,12 @@ func (e *editorWindow) setupMenu() {
 			menuItem("全屏截图（隐藏本窗口）", "", func() { e.startScreenshot(CaptureFullScreen) }),
 			menuItem("延时 3 秒截图", "", func() { e.startScreenshot(CaptureDelayed) }),
 			{Type: mygo.MenuItemSeparator},
+			menuItem("Markdown 粗体", "", func() { e.wrapMarkdownSelection("**", "粗体文本") }),
+			menuItem("Markdown 斜体", "", func() { e.wrapMarkdownSelection("*", "斜体文本") }),
+			menuItem("Markdown 行内代码", "", func() { e.wrapMarkdownSelection("`", "code") }),
+			menuItem("Markdown 切换待办事项", "", e.toggleMarkdownTaskLine),
+			menuItem("Markdown 插入表格", "", e.insertMarkdownTable),
+			{Type: mygo.MenuItemSeparator},
 			menuItem("查找", "CmdOrCtrl+F", func() { e.command(editor.Find) }),
 			menuItem("替换", "CmdOrCtrl+Alt+F", func() { e.command(editor.FindReplace) }),
 			menuItem("跳转行", "Ctrl+G", func() { e.command(editor.GoToLine) }),
@@ -713,6 +731,7 @@ func (e *editorWindow) setupMenu() {
 		{Label: "视图", Submenu: []*mygo.MenuItem{
 			menuItem("切换项目树", "CmdOrCtrl+B", e.toggleSidebar),
 			menuItem("切换自动换行", "Alt+Z", e.toggleWrap),
+			menuItem("切换 Obsidian 实时预览", "CmdOrCtrl+E", e.toggleLivePreview),
 			menuItem("切换内联图片预览", "", e.toggleInlineImages),
 			menuItem("切换浅色/深色主题", "CmdOrCtrl+Shift+T", e.toggleTheme),
 			{Type: mygo.MenuItemSeparator},

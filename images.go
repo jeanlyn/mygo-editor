@@ -469,171 +469,184 @@ func fitDimensions(w, h int, maxW, maxH float32) (float32, float32) {
 	return dw, dh
 }
 
-func (e *editorWindow) buildInlineImageBlocks(tab *editorTab) []editor.Block {
-	if tab == nil || tab.Kind != tabKindText || tab.Code == nil {
-		return nil
+// makeInlineImageBlock constructs a clean inline image block for a single
+// image reference. By default only the crisp image itself is rendered (no
+// noisy caption/action footer); clicking the image reveals its dimensions and
+// quick actions (zoom, copy, crop/annotate, reveal source, open in tab).
+func (e *editorWindow) makeInlineImageBlock(tab *editorTab, line int, alt, rawSrc, projRoot, selectedKey string) editor.Block {
+	resolved, ok := resolveImagePath(rawSrc, tab.Path, projRoot)
+	caption := alt
+	if caption == "" {
+		caption = filepath.Base(rawSrc)
 	}
-	if e.signalsReady && !e.inlineImages.Peek() {
-		return nil
-	}
-	refs := extractImageRefs(tab.Code.Buffer)
-	if len(refs) == 0 {
-		return nil
-	}
-	projRoot := ""
-	if e.project != nil && e.project.Root != nil {
-		projRoot = e.project.Root.Path
-	}
-
-	blocks := make([]editor.Block, 0, len(refs))
-	for _, ref := range refs {
-		if isRemoteImageURL(ref.RawSrc) {
-			continue
-		}
-		resolved, ok := resolveImagePath(ref.RawSrc, tab.Path, projRoot)
-		alt := ref.Alt
-		if alt == "" {
-			alt = filepath.Base(ref.RawSrc)
-		}
-		if !ok {
-			raw := ref.RawSrc
-			blocks = append(blocks, editor.Block{
-				Line:   ref.Line,
-				Height: 34,
-				Label:  "图片未找到: " + raw,
-				Content: func(el ui.Element, _ editor.Block) {
-					el.Style(s.Padding(4, 0)).Children(func() {
-						ui.Row().Style(
-							s.Height(26), s.Padding(0, 10), s.Gap(6), s.Align(s.Center),
-							s.Radius(6), s.Background(s.Palette.Surface),
-							s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-						).Children(func() {
-							ui.Icon(iconImage).Style(styleIcon12, s.TextColor(s.Palette.Warning))
-							ui.Text("图片未找到: " + raw).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
-						})
-					})
-				},
-			})
-			continue
-		}
-
-		ent, found := inlineImgCache.lookup(resolved, func() {
-			e.runOnUI(func() {
-				e.initSignals()
-				e.imgCacheRev.Update(func(v uint64) uint64 { return v + 1 })
-			})
-		})
-		if !found || ent.loading {
-			blocks = append(blocks, editor.Block{
-				Line:   ref.Line,
-				Height: 56,
-				Label:  "正在加载图片: " + alt,
-				Content: func(el ui.Element, _ editor.Block) {
-					el.Style(s.Padding(4, 0)).Children(func() {
-						ui.Row().Style(
-							s.Width(220), s.Height(46), s.Padding(0, 12), s.Gap(8), s.Align(s.Center),
-							s.Radius(8), s.Background(s.Palette.Surface),
-							s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-						).Children(func() {
-							ui.Icon(iconImage).Style(styleIcon14, s.TextColor(s.Palette.Accent))
-							ui.Text("加载图片中…").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
-						})
-					})
-				},
-			})
-			continue
-		}
-		if ent.err != nil || ent.bitmap == nil {
-			errMsg := "图片无法解码"
-			if ent.err != nil {
-				errMsg = ent.err.Error()
-			}
-			blocks = append(blocks, editor.Block{
-				Line:   ref.Line,
-				Height: 34,
-				Label:  errMsg,
-				Content: func(el ui.Element, _ editor.Block) {
-					el.Style(s.Padding(4, 0)).Children(func() {
-						ui.Row().Style(
-							s.Height(26), s.Padding(0, 10), s.Gap(6), s.Align(s.Center),
-							s.Radius(6), s.Background(s.Palette.Surface),
-							s.BorderWidth(1), s.BorderColor(s.Palette.Danger),
-						).Children(func() {
-							ui.Icon(iconImage).Style(styleIcon12, s.TextColor(s.Palette.Danger))
-							ui.Text(errMsg).Style(s.FontSize(11), s.TextColor(s.Palette.Danger))
-						})
-					})
-				},
-			})
-			continue
-		}
-
-		bmp := ent.bitmap
-		imgW, imgH := ent.width, ent.height
-		dispW, dispH := fitDimensions(imgW, imgH, inlineImageMaxWidth, inlineImageMaxH)
-		cardW := dispW
-		if cardW < 230 {
-			cardW = 230
-		}
-		blockH := dispH + 46
-		imgPath := resolved
-		caption := alt
-
-		blocks = append(blocks, editor.Block{
-			Line:        ref.Line,
-			Height:      blockH,
-			Interactive: true,
-			Label:       "内联图片: " + caption,
+	if !ok {
+		raw := rawSrc
+		return editor.Block{
+			Line:   line,
+			Height: 34,
+			Label:  "图片未找到: " + raw,
 			Content: func(el ui.Element, _ editor.Block) {
-				el.Style(s.Padding(6, 0)).Children(func() {
-					ui.Column().Style(
-						s.Width(cardW+2), s.Radius(8), s.Overflow(s.Clip),
-						s.Background(s.Palette.Surface),
+				el.Style(s.Padding(4, 0)).Children(func() {
+					ui.Row().Style(
+						s.Height(26), s.Padding(0, 10), s.Gap(6), s.Align(s.Center),
+						s.Radius(6), s.Background(s.Palette.Surface),
 						s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 					).Children(func() {
-						// Clickable image preview surface
-						ui.Box().Style(
-							s.Width(cardW), s.Height(dispH+8),
-							s.Padding(4),
-							s.Align(s.Center), s.Justify(s.Center),
-							s.Background(s.LightDark(s.Hex("#eef1f6"), s.Hex("#13161b"))),
-							s.Cursor(s.CursorPointer),
-						).OnClick(func() {
-							e.openLightbox(imgPath, caption)
-						}).Children(func() {
-							ui.Image(bmp).Fit(ui.Contain).Style(s.Width(dispW), s.Height(dispH))
-						})
+						ui.Icon(iconImage).Style(styleIcon12, s.TextColor(s.Palette.Warning))
+						ui.Text("图片未找到: " + raw).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+					})
+				})
+			},
+		}
+	}
 
-						// Subtle action footer
+	ent, found := inlineImgCache.lookup(resolved, func() {
+		e.runOnUI(func() {
+			e.initSignals()
+			e.imgCacheRev.Update(func(v uint64) uint64 { return v + 1 })
+		})
+	})
+	if !found || ent.loading {
+		return editor.Block{
+			Line:   line,
+			Height: 54,
+			Label:  "正在加载图片: " + caption,
+			Content: func(el ui.Element, _ editor.Block) {
+				el.Style(s.Padding(4, 0)).Children(func() {
+					ui.Row().Style(
+						s.Width(200), s.Height(44), s.Padding(0, 12), s.Gap(8), s.Align(s.Center),
+						s.Radius(8), s.Background(s.Palette.Surface),
+						s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+					).Children(func() {
+						ui.Icon(iconImage).Style(styleIcon14, s.TextColor(s.Palette.Accent))
+						ui.Text("加载图片中…").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+					})
+				})
+			},
+		}
+	}
+	if ent.err != nil || ent.bitmap == nil {
+		errMsg := "图片无法解码"
+		if ent.err != nil {
+			errMsg = ent.err.Error()
+		}
+		return editor.Block{
+			Line:   line,
+			Height: 34,
+			Label:  errMsg,
+			Content: func(el ui.Element, _ editor.Block) {
+				el.Style(s.Padding(4, 0)).Children(func() {
+					ui.Row().Style(
+						s.Height(26), s.Padding(0, 10), s.Gap(6), s.Align(s.Center),
+						s.Radius(6), s.Background(s.Palette.Surface),
+						s.BorderWidth(1), s.BorderColor(s.Palette.Danger),
+					).Children(func() {
+						ui.Icon(iconImage).Style(styleIcon12, s.TextColor(s.Palette.Danger))
+						ui.Text(errMsg).Style(s.FontSize(11), s.TextColor(s.Palette.Danger))
+					})
+				})
+			},
+		}
+	}
+
+	bmp := ent.bitmap
+	imgW, imgH := ent.width, ent.height
+	dispW, dispH := fitDimensions(imgW, imgH, inlineImageMaxWidth, inlineImageMaxH)
+	selKey := imageSelectionKey(tab.ID, line, resolved)
+	imgPath := resolved
+	imgLine := line
+	blockH := dispH + 14
+
+	return editor.Block{
+		Line:        line,
+		Height:      blockH,
+		Interactive: true,
+		Label:       "图片块: " + caption,
+		Content: func(el ui.Element, _ editor.Block) {
+			el.Style(s.Padding(6, 0)).Children(func() {
+				ui.Column().Style(s.Gap(6), s.Align(s.Start)).Children(func() {
+					// Pure clean image frame — click to toggle info & quick actions reactively!
+					ui.ButtonBase().Label("内联图片: " + caption).KeepFocus().Style(
+						s.Width(dispW+2), s.Height(dispH+2),
+						s.Radius(8), s.Overflow(s.Clip),
+						s.Align(s.Center), s.Justify(s.Center),
+						s.BorderWidth(1),
+						s.Dynamic(func() s.Attr {
+							if e.selectedImgKey.Get() == selKey {
+								return s.BorderColor(s.Palette.Accent)
+							}
+							return s.BorderColor(s.Palette.Border)
+						}),
+						s.Cursor(s.CursorPointer),
+					).Tooltip("点击显示图片信息与操作").OnClick(func() {
+						if e.selectedImgKey.Peek() == selKey {
+							e.selectedImgKey.Set("")
+						} else {
+							e.selectedImgKey.Set(selKey)
+						}
+					}).Children(func() {
+						ui.Image(bmp).Fit(ui.Contain).Style(s.Width(dispW), s.Height(dispH))
+					})
+
+					// Revealed reactively only when the user clicks the image.
+					ui.Show(func() bool { return e.selectedImgKey.Get() == selKey }, func() {
 						ui.Row().Style(
-							s.Height(28), s.Width(s.Fill), s.Padding(0, 8), s.Gap(6),
-							s.Align(s.Center),
-							s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border),
+							s.Height(28), s.Padding(0, 8), s.Gap(4),
+							s.Align(s.Center), s.Radius(7),
+							s.Background(s.Palette.Surface),
+							s.BorderWidth(1), s.BorderColor(s.Palette.BorderStrong),
 						).Children(func() {
-							ui.Text(caption).Style(s.FontSize(11), s.TextColor(s.Palette.Text), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
-							ui.Text(fmt.Sprintf("%d×%d", imgW, imgH)).Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
+							ui.Text(fmt.Sprintf("%s · %d×%d", caption, imgW, imgH)).
+								Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Padding(0, 4, 0, 2), s.NoWrap(true))
+
+							ui.Box().Style(s.Width(1), s.Height(12), s.Background(s.Palette.Border))
 
 							ui.ButtonBase().Label("放大预览").KeepFocus().
-								Style(styleTinyIconBtn).Tooltip("放大查看图片").
+								Style(styleStatusPill).Tooltip("全屏放大查看").
 								OnClick(func() { e.openLightbox(imgPath, caption) }).
-								Children(func() { ui.Icon(iconMax).Style(styleIcon12) })
+								Children(func() {
+									ui.Icon(iconMax).Style(styleIcon12)
+									ui.Text("放大").Style(s.FontSize(11), s.NoWrap(true))
+								})
 
 							ui.ButtonBase().Label("复制图片").KeepFocus().
-								Style(styleTinyIconBtn).Tooltip("复制图片到剪贴板").
+								Style(styleStatusPill).Tooltip("复制图片到剪贴板").
 								OnClick(func() { e.copyImageFile(imgPath) }).
-								Children(func() { ui.Icon(iconCopy).Style(styleIcon12) })
+								Children(func() {
+									ui.Icon(iconCopy).Style(styleIcon12)
+									ui.Text("复制").Style(s.FontSize(11), s.NoWrap(true))
+								})
+
+							ui.ButtonBase().Label("裁剪标注").KeepFocus().
+								Style(styleStatusPill).Tooltip("在截图工作台中裁剪或红框标注").
+								OnClick(func() { e.openImageInStudio(imgPath) }).
+								Children(func() {
+									ui.Icon(iconCrop).Style(styleIcon12)
+									ui.Text("裁剪").Style(s.FontSize(11), s.NoWrap(true))
+								})
+
+							ui.ButtonBase().Label("编辑源码").
+								Style(styleStatusPill).Tooltip("展开 Markdown 源码行进行编辑").
+								OnClick(func() {
+									e.selectedImgKey.Set("")
+									if tab.Code != nil {
+										tab.Code.GoTo(editor.Pos{Line: imgLine})
+									}
+								}).
+								Children(func() {
+									ui.Text("源码").Style(s.FontSize(11), s.NoWrap(true))
+								})
 
 							ui.ButtonBase().Label("新标签打开图片").KeepFocus().
-								Style(styleTinyIconBtn).Tooltip("在图片标签页中打开").
+								Style(styleTinyIconBtn).Tooltip("在独立图片标签页中打开").
 								OnClick(func() { e.openPath(imgPath) }).
 								Children(func() { ui.Icon(iconImage).Style(styleIcon12) })
 						})
 					})
 				})
-			},
-		})
+			})
+		},
 	}
-	return blocks
 }
 
 func (e *editorWindow) toggleInlineImages() {
@@ -706,7 +719,9 @@ func (e *editorWindow) insertImageRefAtCursor(absPath, alt string) {
 		prefix = "\n"
 	}
 	tab.Code.Insert(prefix + link + suffix)
-	// Warm the bitmap cache so the inline block renders right away.
+	// Clear any previous image selection and preload cache so the raw markdown
+	// line immediately collapses into the clean inline image on the next frame.
+	e.selectedImgKey.Set("")
 	_, _ = inlineImgCache.preloadSync(absPath)
 	e.imgCacheRev.Update(func(v uint64) uint64 { return v + 1 })
 	e.bump()
