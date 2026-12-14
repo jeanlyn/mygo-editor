@@ -757,6 +757,8 @@ func main() {
 			MinWidth:        760,
 			MinHeight:       480,
 			BackgroundColor: "#181b20",
+			TitleBarStyle:   mygo.TitleBarHiddenInset,
+			TitleBarHeight:  42,
 			StateKey:        "workspace",
 			Content:         ui.View(e.view),
 		})

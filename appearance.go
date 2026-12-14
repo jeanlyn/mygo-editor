@@ -353,17 +353,36 @@ func (e *editorWindow) view() {
 }
 
 func (e *editorWindow) topBarView() {
-	ui.Row().Style(styleTopBar).Children(func() {
+	c := ui.Current()
+	titleBar := c.TitleBar()
+	ui.Row().DragWindow().Style(
+		styleTopBar,
+		s.Dynamic(func() s.Attr {
+			b := titleBar.Get()
+			h := b.Height
+			if h < 42 {
+				h = 42
+			}
+			left := float32(12)
+			if b.Left > 0 {
+				left = b.Left + 10
+			}
+			right := float32(12)
+			if b.Right > 0 {
+				right = b.Right + 10
+			}
+			return s.Of(s.Height(h), s.Padding(0, right, 0, left))
+		}),
+	).Children(func() {
 		// Brand mark
-		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Padding(0, 6, 0, 2), s.NoShrink(true)).Children(func() {
+		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Padding(0, 4, 0, 0), s.NoShrink(true)).Children(func() {
 			ui.Box().Style(
-				s.Width(22), s.Height(22), s.Radius(6),
+				s.Width(20), s.Height(20), s.Radius(5),
 				s.Background(s.Palette.Accent),
 				s.Align(s.Center), s.Justify(s.Center),
 			).Children(func() {
-				ui.Text("M").Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(s.Palette.AccentText))
+				ui.Text("M").Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(s.Palette.AccentText))
 			})
-			ui.Text("MyGo").Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text), s.NoWrap(true))
 		})
 
 		// Sidebar toggle button (labeled "项目" for clarity and layout tests).
