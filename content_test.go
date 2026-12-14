@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
@@ -53,7 +54,9 @@ func TestAllListedLanguagesExist(t *testing.T) {
 func TestEditorEditing(t *testing.T) {
 	st := newEditor(content{Text: "package main\n", Ending: "\n"})
 	st.Buffer.SetLanguage(editor.LanguageFor("main.go"))
-	tt := ui.NewTester(func(c *ui.Context) { editor.View(c, st).Fill().AutoFocus() }, 800, 600)
+	tt := ui.NewTester(func() {
+		editor.View(st).Style(style.Width(style.Fill), style.Height(style.Fill)).AutoFocus()
+	}, 800, 600)
 	tt.Frame()
 	st.GoTo(editor.Pos{Line: 1})
 	st.Insert("// 你好")
@@ -85,5 +88,6 @@ func TestEditorEditing(t *testing.T) {
 		t.Fatal("line comment failed")
 	}
 	st.SoftWrap = true
+	st.Refresh()
 	tt.Frame()
 }

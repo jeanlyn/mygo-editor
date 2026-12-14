@@ -90,22 +90,94 @@ func (t *ProjectTree) SetExpanded(n *treeNode, expanded bool) bool {
 // VisibleRows includes the root and only expanded descendants. It performs no
 // I/O, and uses a stack so deeply nested expanded folders do not recurse.
 func (t *ProjectTree) VisibleRows() []treeRow {
+	return t.VisibleRowsFiltered("", true)
+}
+
+// VisibleRowsFiltered returns visible rows filtered by an optional case-insensitive
+// substring query and hidden-file visibility toggle. When query is non-empty,
+// ancestor directories of matching descendants stay visible so tree hierarchy
+// remains intact.
+func (t *ProjectTree) VisibleRowsFiltered(query string, showHidden bool) []treeRow {
 	if t == nil || t.Root == nil {
 		return nil
 	}
-	stack := []treeRow{{Node: t.Root}}
-	var rows []treeRow
-	for len(stack) != 0 {
-		row := stack[len(stack)-1]
-		stack = stack[:len(stack)-1]
-		rows = append(rows, row)
-		if row.Node.Expanded {
-			for i := len(row.Node.Children) - 1; i >= 0; i-- {
-				stack = append(stack, treeRow{Node: row.Node.Children[i], Depth: row.Depth + 1})
+	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" && showHidden {
+		stack := []treeRow{{Node: t.Root}}
+		var rows []treeRow
+		for len(stack) != 0 {
+			row := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			rows = append(rows, row)
+			if row.Node.Expanded {
+				for i := len(row.Node.Children) - 1; i >= 0; i-- {
+					stack = append(stack, treeRow{Node: row.Node.Children[i], Depth: row.Depth + 1})
+				}
 			}
 		}
+		return rows
 	}
+
+	var rows []treeRow
+	var walk func(n *treeNode, depth int) bool
+	walk = func(n *treeNode, depth int) bool {
+		if depth > 0 && !showHidden && strings.HasPrefix(n.Name, ".") {
+			return false
+		}
+		nameMatch := q == "" || strings.Contains(strings.ToLower(n.Name), q)
+		idx := len(rows)
+		rows = append(rows, treeRow{Node: n, Depth: depth})
+		childMatched := false
+		if n.Expanded || q != "" {
+			for _, child := range n.Children {
+				if walk(child, depth+1) {
+					childMatched = true
+				}
+			}
+		}
+		if depth == 0 || nameMatch || childMatched {
+			return true
+		}
+		rows = rows[:idx]
+		return false
+	}
+	walk(t.Root, 0)
 	return rows
+}
+
+// ExpandedPaths records every currently expanded directory path so refresh can
+// restore the user's open folders cleanly.
+func (t *ProjectTree) ExpandedPaths() map[string]bool {
+	paths := map[string]bool{}
+	if t == nil || t.Root == nil {
+		return paths
+	}
+	stack := []*treeNode{t.Root}
+	for len(stack) > 0 {
+		n := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if n.IsDir && n.Expanded {
+			paths[n.Path] = true
+			stack = append(stack, n.Children...)
+		}
+	}
+	return paths
+}
+
+// CollapseAll collapses all descendant directories while keeping the root open.
+func (t *ProjectTree) CollapseAll() {
+	if t == nil || t.Root == nil {
+		return
+	}
+	stack := append([]*treeNode(nil), t.Root.Children...)
+	for len(stack) > 0 {
+		n := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if n.IsDir {
+			n.Expanded = false
+			stack = append(stack, n.Children...)
+		}
+	}
 }
 
 // ReadTreeDirectory may run in a goroutine. It reads at most limit+1 directory

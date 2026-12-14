@@ -9,4 +9,10 @@ func TestDarkPalette(t *testing.T) {
 	if codeTheme.Background != chromeTheme.Background {
 		t.Fatal("editor background mismatch")
 	}
+	if lightChromeTheme.Dark || lightChromeTheme.Text == lightChromeTheme.Background {
+		t.Fatal("invalid light theme")
+	}
+	if lightCodeTheme.Background != lightChromeTheme.Background {
+		t.Fatal("light editor background mismatch")
+	}
 }

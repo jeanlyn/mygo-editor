@@ -9,11 +9,13 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/command"
 	"github.com/egoist/mygo/ui/editor"
 )
 
 type editorWindow struct {
 	win               *mygo.Window
+	uiCtx             *ui.Context
 	model             *workspace
 	sidebar           bool
 	busy              bool
@@ -21,58 +23,344 @@ type editorWindow struct {
 	title             string
 	project           *ProjectTree
 	projectGeneration uint64
+
+	// Reactive MyGo 1.0 UI state (initialized lazily in initSignals).
+	signalsReady   bool
+	rev            *ui.Signal[uint64]
+	sidebarOpen    *ui.Signal[bool]
+	sidebarWidth   *ui.Signal[float32]
+	darkMode       *ui.Signal[bool]
+	fontSize       *ui.Signal[float32]
+	inlineImages   *ui.Signal[bool]
+	treeFilter     *ui.Signal[string]
+	showHidden     *ui.Signal[bool]
+	busySig        *ui.Signal[bool]
+	dragOver       *ui.Signal[bool]
+	langSig        *ui.Signal[string]
+	palette        *command.State
+	syncingLang    bool
+	lightboxPath   *ui.Signal[string]
+	lightboxTitle  *ui.Signal[string]
+	imgCacheRev    *ui.Signal[uint64]
+	shotStudioOpen *ui.Signal[bool]
 }
 
 var appWindow *editorWindow
 
-func (e *editorWindow) invalidate() { e.win.Invalidate() }
+func (e *editorWindow) initSignals() {
+	if e.signalsReady {
+		return
+	}
+	e.signalsReady = true
+	e.rev = ui.NewSignal[uint64](1)
+	e.sidebarOpen = ui.NewSignal(e.sidebar)
+	e.sidebarWidth = ui.NewSignal[float32](244)
+	e.darkMode = ui.NewSignal(true)
+	e.fontSize = ui.NewSignal[float32](14)
+	e.inlineImages = ui.NewSignal(true)
+	e.treeFilter = ui.NewSignal("")
+	e.showHidden = ui.NewSignal(true)
+	e.busySig = ui.NewSignal(e.busy)
+	e.dragOver = ui.NewSignal(false)
+	initialLang := "自动"
+	if t := e.model.Active(); t != nil && t.Language != "" {
+		initialLang = t.Language
+	}
+	e.langSig = ui.NewSignal(initialLang)
+	e.palette = command.NewState()
+	e.palette.Label = "命令面板"
+	e.palette.Placeholder = "输入命令、操作或切换标签…"
+	e.palette.EmptyText = "没有匹配的命令"
+	e.lightboxPath = ui.NewSignal("")
+	e.lightboxTitle = ui.NewSignal("")
+	e.imgCacheRev = ui.NewSignal[uint64](0)
+	e.shotStudioOpen = ui.NewSignal(false)
+}
+
+func (e *editorWindow) bump() {
+	e.initSignals()
+	e.rev.Update(func(v uint64) uint64 { return v + 1 })
+	e.syncActiveLangSignal()
+	e.syncWindowTitle()
+	if e.win != nil {
+		e.win.Invalidate()
+	}
+}
+
+func (e *editorWindow) syncActiveLangSignal() {
+	if !e.signalsReady || e.model == nil {
+		return
+	}
+	t := e.model.Active()
+	if t == nil || t.Kind != tabKindText {
+		return
+	}
+	if t.Language == "" {
+		t.Language = "自动"
+	}
+	if e.langSig.Peek() != t.Language {
+		e.syncingLang = true
+		e.langSig.Set(t.Language)
+		e.syncingLang = false
+	}
+}
+
+func (e *editorWindow) syncWindowTitle() {
+	if e.model == nil {
+		return
+	}
+	tab := e.model.Active()
+	title := "MyGo Editor"
+	if tab != nil {
+		title = e.model.DisambiguatedName(tab) + " — MyGo Editor"
+		if tab.Dirty() {
+			title = "● " + title
+		}
+	}
+	if title != e.title {
+		e.title = title
+		if e.win != nil {
+			e.win.SetTitle(title)
+		}
+	}
+}
+
+func (e *editorWindow) setSidebar(open bool) {
+	e.initSignals()
+	e.sidebar = open
+	e.sidebarOpen.Set(open)
+	e.bump()
+}
+
+func (e *editorWindow) toggleSidebar() {
+	e.initSignals()
+	e.setSidebar(!e.sidebarOpen.Peek())
+}
+
+func (e *editorWindow) toggleTheme() {
+	e.initSignals()
+	next := !e.darkMode.Peek()
+	e.darkMode.Set(next)
+	if e.win != nil {
+		if next {
+			mygo.Theme.SetSource(mygo.ThemeDark)
+		} else {
+			mygo.Theme.SetSource(mygo.ThemeLight)
+		}
+	}
+	e.refreshAllEditors()
+	if next {
+		e.notify("已切换为深色主题")
+	} else {
+		e.notify("已切换为浅色主题")
+	}
+}
+
+func (e *editorWindow) adjustFontSize(delta float32) {
+	e.initSignals()
+	next := e.fontSize.Peek() + delta
+	if next < 10 {
+		next = 10
+	}
+	if next > 28 {
+		next = 28
+	}
+	e.fontSize.Set(next)
+	e.refreshAllEditors()
+}
+
+func (e *editorWindow) resetFontSize() {
+	e.initSignals()
+	e.fontSize.Set(14)
+	e.refreshAllEditors()
+}
+
+func (e *editorWindow) refreshAllEditors() {
+	if e.model == nil {
+		return
+	}
+	theme := e.currentCodeTheme()
+	size := float32(14)
+	if e.signalsReady {
+		size = e.fontSize.Peek()
+	}
+	for _, t := range e.model.Tabs {
+		if t.Kind != tabKindText || t.Code == nil {
+			continue
+		}
+		t.Code.Theme = theme
+		t.Code.SoftWrap = t.Wrap
+		t.Code.Font = editor.Font{Family: "monospace", Size: size}
+		t.Code.LineHeight = 1.62
+		t.Code.ReadOnly = e.busy
+		applyTabLanguage(t)
+		t.Code.Refresh()
+	}
+}
+
+func applyTabLanguage(t *editorTab) {
+	if t == nil || t.Kind != tabKindText || t.Code == nil {
+		return
+	}
+	switch t.Language {
+	case "", "自动":
+		t.Code.Buffer.SetLanguage(editor.LanguageFor(t.Path))
+	case "纯文本":
+		t.Code.Buffer.SetLanguage(nil)
+	default:
+		t.Code.Buffer.SetLanguage(editor.LanguageNamed(t.Language))
+	}
+}
+
+func (e *editorWindow) notify(msg string) {
+	if e.uiCtx != nil && msg != "" {
+		e.uiCtx.Toast(msg)
+	}
+}
+
+func (e *editorWindow) copyText(text, toast string) {
+	if text == "" {
+		return
+	}
+	if e.uiCtx != nil {
+		e.uiCtx.WriteClipboard(text)
+	} else if e.win != nil {
+		mygo.Clipboard.WriteText(text)
+	}
+	if toast != "" {
+		e.notify(toast)
+	}
+}
+
+func (e *editorWindow) runOnUI(fn func()) {
+	if e.uiCtx != nil {
+		e.uiCtx.Post(fn)
+		return
+	}
+	if e.win != nil {
+		mygo.RunOnMain(fn)
+		return
+	}
+	fn()
+}
+
+func (e *editorWindow) invalidate() {
+	e.bump()
+}
+
 func (e *editorWindow) action(fn func()) {
+	e.initSignals()
 	if e.busy {
 		return
 	}
 	e.busy = true
+	e.busySig.Set(true)
 	for _, t := range e.model.Tabs {
-		t.Code.ReadOnly = true
+		if t.Code != nil {
+			t.Code.ReadOnly = true
+			t.Code.Refresh()
+		}
 	}
-	e.invalidate()
+	e.bump()
 	go func() {
-		defer mygo.RunOnMain(func() {
+		defer e.runOnUI(func() {
 			e.busy = false
+			e.busySig.Set(false)
 			for _, t := range e.model.Tabs {
-				t.Code.ReadOnly = false
+				if t.Code != nil {
+					t.Code.ReadOnly = false
+					t.Code.Refresh()
+				}
 			}
-			e.invalidate()
+			e.bump()
 		})
 		fn()
 	}()
 }
+
 func (e *editorWindow) report(err error) {
 	if err == nil || errors.Is(err, mygo.ErrCanceled) {
 		return
 	}
-	_, _ = mygo.Dialog.Message(mygo.MessageOptions{Parent: e.win, Type: mygo.MessageError, Title: "操作未完成", Message: err.Error()})
+	if e.win != nil {
+		_, _ = mygo.Dialog.Message(mygo.MessageOptions{Parent: e.win, Type: mygo.MessageError, Title: "操作未完成", Message: err.Error()})
+	}
 }
+
 func (e *editorWindow) newTab() {
 	if e.busy {
 		return
 	}
-	e.model.NewTab()
-	e.invalidate()
+	t := e.model.NewTab()
+	e.configureTabEditor(t)
+	e.bump()
 }
+
+func (e *editorWindow) configureTabEditor(t *editorTab) {
+	if t == nil || t.Kind != tabKindText || t.Code == nil {
+		return
+	}
+	e.initSignals()
+	t.Code.Theme = e.currentCodeTheme()
+	t.Code.SoftWrap = t.Wrap
+	t.Code.Font = editor.Font{Family: "monospace", Size: e.fontSize.Peek()}
+	t.Code.LineHeight = 1.62
+	t.Code.ReadOnly = e.busy
+	applyTabLanguage(t)
+}
+
 func (e *editorWindow) command(cmd editor.Command) {
 	if e.busy {
 		return
 	}
-	if t := e.model.Active(); t != nil {
+	t := e.model.Active()
+	if t == nil || t.Kind != tabKindText || t.Code == nil {
+		return
+	}
+	if e.win != nil {
 		e.win.Update(func() {
 			if !e.busy {
 				t.Code.Run(cmd)
 			}
 		})
+	} else {
+		t.Code.Run(cmd)
 	}
 }
 
+func (e *editorWindow) toggleLineEnding() {
+	if e.busy {
+		return
+	}
+	t := e.model.Active()
+	if t == nil || t.Kind != tabKindText || t.Code == nil {
+		return
+	}
+	if t.Code.Buffer.LineEnding() == "\r\n" {
+		t.Code.Buffer.SetLineEnding("\n")
+		e.notify("换行符已切换为 LF")
+	} else {
+		t.Code.Buffer.SetLineEnding("\r\n")
+		e.notify("换行符已切换为 CRLF")
+	}
+	e.bump()
+}
+
+func (e *editorWindow) toggleWrap() {
+	t := e.model.Active()
+	if t == nil || t.Kind != tabKindText || t.Code == nil {
+		return
+	}
+	t.Wrap = !t.Wrap
+	t.Code.SoftWrap = t.Wrap
+	t.Code.Refresh()
+	e.bump()
+}
+
 func (e *editorWindow) saveTab(t *editorTab, as bool) bool {
+	if t == nil || t.Kind != tabKindText {
+		return true
+	}
 	path := t.Path
 	if as || path == "" {
 		var err error
@@ -125,17 +413,28 @@ func (e *editorWindow) saveTab(t *editorTab, as bool) bool {
 		e.report(err)
 		return false
 	}
-	mygo.RunOnMain(func() { t.ApplySave(result); e.invalidate() })
+	mygo.RunOnMain(func() {
+		t.ApplySave(result)
+		applyTabLanguage(t)
+		t.Code.Refresh()
+		e.bump()
+		e.notify("已保存 " + t.Name)
+	})
 	return true
 }
+
 func (e *editorWindow) save(as bool) {
 	t := e.model.Active()
-	if t == nil {
+	if t == nil || t.Kind != tabKindText {
 		return
 	}
 	e.action(func() { e.saveTab(t, as) })
 }
+
 func (e *editorWindow) mayClose(t *editorTab) (content, bool) {
+	if t == nil || t.Kind != tabKindText {
+		return content{}, true
+	}
 	var snapshot content
 	var dirty bool
 	mygo.RunOnMain(func() { snapshot = t.Snapshot(); dirty = t.Dirty() })
@@ -160,24 +459,87 @@ func (e *editorWindow) mayClose(t *editorTab) (content, bool) {
 		return content{}, false
 	}
 }
+
 func (e *editorWindow) closeTab(t *editorTab) {
+	if t == nil {
+		return
+	}
+	if e.win == nil {
+		// Headless test fast path for clean tabs.
+		if !t.Dirty() {
+			_ = e.model.Close(t.ID, true)
+			if len(e.model.Tabs) == 0 {
+				nt := e.model.NewTab()
+				e.configureTabEditor(nt)
+			}
+			e.bump()
+		}
+		return
+	}
 	e.action(func() {
 		snapshot, ok := e.mayClose(t)
 		if !ok {
 			return
 		}
 		mygo.RunOnMain(func() {
-			if t.Snapshot() != snapshot {
+			if t.Kind == tabKindText && t.Snapshot() != snapshot {
 				return
 			} // Never discard an edit arriving after the decision.
 			_ = e.model.Close(t.ID, true)
 			if len(e.model.Tabs) == 0 {
-				e.model.NewTab()
+				nt := e.model.NewTab()
+				e.configureTabEditor(nt)
 			}
-			e.invalidate()
+			e.bump()
 		})
 	})
 }
+
+func (e *editorWindow) closeOtherTabs(keep *editorTab) {
+	if keep == nil || e.busy {
+		return
+	}
+	var others []*editorTab
+	for _, t := range e.model.Tabs {
+		if t != keep {
+			others = append(others, t)
+		}
+	}
+	if len(others) == 0 {
+		return
+	}
+	if e.win == nil {
+		for _, t := range others {
+			if !t.Dirty() {
+				_ = e.model.Close(t.ID, true)
+			}
+		}
+		e.model.Activate(keep.ID)
+		e.bump()
+		return
+	}
+	e.action(func() {
+		approved := make(map[*editorTab]content, len(others))
+		for _, t := range others {
+			snapshot, ok := e.mayClose(t)
+			if !ok {
+				return
+			}
+			approved[t] = snapshot
+		}
+		mygo.RunOnMain(func() {
+			for _, t := range others {
+				if t.Kind == tabKindText && t.Snapshot() != approved[t] {
+					continue
+				}
+				_ = e.model.Close(t.ID, true)
+			}
+			e.model.Activate(keep.ID)
+			e.bump()
+		})
+	})
+}
+
 func (e *editorWindow) requestClose(quit bool) {
 	if e.busy {
 		return
@@ -194,7 +556,7 @@ func (e *editorWindow) requestClose(quit bool) {
 		}
 		mygo.RunOnMain(func() {
 			for _, t := range tabs {
-				if t.Snapshot() != approved[t] {
+				if t.Kind == tabKindText && t.Snapshot() != approved[t] {
 					return
 				}
 			}
@@ -207,24 +569,28 @@ func (e *editorWindow) requestClose(quit bool) {
 		})
 	})
 }
+
 func (e *editorWindow) openPath(path string) { e.action(func() { e.loadPath(path) }) }
+
 func (e *editorWindow) loadPath(path string) {
 	loaded, err := readFile(path)
 	if err != nil {
 		e.report(err)
 		return
 	}
-	mygo.RunOnMain(func() {
+	e.runOnUI(func() {
 		if len(e.model.Tabs) == 1 {
 			first := e.model.Tabs[0]
-			if first.Path == "" && !first.Dirty() && first.Code.Buffer.Len() == 0 {
+			if first.Kind == tabKindText && first.Path == "" && !first.Dirty() && first.Code.Buffer.Len() == 0 {
 				_ = e.model.Close(first.ID, true)
 			}
 		}
-		e.model.ApplyOpen(loaded)
-		e.invalidate()
+		t := e.model.ApplyOpen(loaded)
+		e.configureTabEditor(t)
+		e.bump()
 	})
 }
+
 func (e *editorWindow) openFiles() {
 	e.action(func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: e.win, Title: "打开文件", Multiple: true})
@@ -238,36 +604,95 @@ func (e *editorWindow) openFiles() {
 	})
 }
 
+func (e *editorWindow) handleDroppedFiles(paths []string) {
+	if len(paths) == 0 || e.busy {
+		return
+	}
+	e.action(func() {
+		for _, p := range paths {
+			info, err := os.Stat(p)
+			if err != nil {
+				e.report(err)
+				continue
+			}
+			if info.IsDir() {
+				e.runOnUI(func() { e.setProject(p) })
+			} else {
+				e.loadPath(p)
+			}
+		}
+	})
+}
+
+func (e *editorWindow) openPalette() {
+	e.initSignals()
+	e.palette.Open.Set(true)
+}
+
 func menuItem(label, key string, fn func()) *mygo.MenuItem {
 	return &mygo.MenuItem{Label: label, Accelerator: key, Click: func(_ *mygo.MenuItem, _ *mygo.Window) { fn() }}
 }
+
 func (e *editorWindow) setupMenu() {
 	mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
 		{Role: mygo.RoleAppMenu},
 		{Label: "文件", Submenu: []*mygo.MenuItem{
-			menuItem("新建文件", "CmdOrCtrl+N", e.newTab), menuItem("打开文件…", "CmdOrCtrl+O", e.openFiles), menuItem("打开文件夹…", "CmdOrCtrl+Shift+O", e.openFolder),
-			{Type: mygo.MenuItemSeparator}, menuItem("保存", "CmdOrCtrl+S", func() { e.save(false) }), menuItem("另存为…", "CmdOrCtrl+Shift+S", func() { e.save(true) }),
-			{Type: mygo.MenuItemSeparator}, menuItem("关闭标签", "CmdOrCtrl+W", func() {
+			menuItem("新建文件", "CmdOrCtrl+N", e.newTab),
+			menuItem("打开文件…", "CmdOrCtrl+O", e.openFiles),
+			menuItem("打开文件夹…", "CmdOrCtrl+Shift+O", e.openFolder),
+			{Type: mygo.MenuItemSeparator},
+			menuItem("保存", "CmdOrCtrl+S", func() { e.save(false) }),
+			menuItem("另存为…", "CmdOrCtrl+Shift+S", func() { e.save(true) }),
+			{Type: mygo.MenuItemSeparator},
+			menuItem("关闭标签", "CmdOrCtrl+W", func() {
 				if t := e.model.Active(); t != nil {
 					e.closeTab(t)
 				}
-			}), {Label: "退出", Role: mygo.RoleQuit},
+			}),
+			menuItem("关闭其他标签", "", func() {
+				if t := e.model.Active(); t != nil {
+					e.closeOtherTabs(t)
+				}
+			}),
+			{Label: "退出", Role: mygo.RoleQuit},
 		}},
 		{Role: mygo.RoleEditMenu},
 		{Label: "代码", Submenu: []*mygo.MenuItem{
-			menuItem("查找", "CmdOrCtrl+F", func() { e.command(editor.Find) }), menuItem("替换", "CmdOrCtrl+Alt+F", func() { e.command(editor.FindReplace) }), menuItem("跳转行", "Ctrl+G", func() { e.command(editor.GoToLine) }),
-			menuItem("切换行注释", "CmdOrCtrl+/", func() { e.command(editor.ToggleComment) }), menuItem("缩进", "CmdOrCtrl+]", func() { e.command(editor.Indent) }), menuItem("减少缩进", "CmdOrCtrl+[", func() { e.command(editor.Outdent) }),
+			menuItem("命令面板…", "CmdOrCtrl+K", e.openPalette),
+			{Type: mygo.MenuItemSeparator},
+			menuItem("查找", "CmdOrCtrl+F", func() { e.command(editor.Find) }),
+			menuItem("替换", "CmdOrCtrl+Alt+F", func() { e.command(editor.FindReplace) }),
+			menuItem("跳转行", "Ctrl+G", func() { e.command(editor.GoToLine) }),
+			{Type: mygo.MenuItemSeparator},
+			menuItem("切换行注释", "CmdOrCtrl+/", func() { e.command(editor.ToggleComment) }),
+			menuItem("缩进", "CmdOrCtrl+]", func() { e.command(editor.Indent) }),
+			menuItem("减少缩进", "CmdOrCtrl+[", func() { e.command(editor.Outdent) }),
 		}},
-		{Label: "视图", Submenu: []*mygo.MenuItem{menuItem("切换项目树", "CmdOrCtrl+B", func() { e.sidebar = !e.sidebar; e.invalidate() }), menuItem("下一个标签", "Ctrl+Tab", func() { e.cycleTab(1) }), menuItem("上一个标签", "Ctrl+Shift+Tab", func() { e.cycleTab(-1) })}},
+		{Label: "视图", Submenu: []*mygo.MenuItem{
+			menuItem("切换项目树", "CmdOrCtrl+B", e.toggleSidebar),
+			menuItem("切换自动换行", "Alt+Z", e.toggleWrap),
+			menuItem("切换浅色/深色主题", "CmdOrCtrl+Shift+T", e.toggleTheme),
+			{Type: mygo.MenuItemSeparator},
+			menuItem("放大字号", "CmdOrCtrl+=", func() { e.adjustFontSize(1) }),
+			menuItem("缩小字号", "CmdOrCtrl+-", func() { e.adjustFontSize(-1) }),
+			menuItem("重置字号", "CmdOrCtrl+0", e.resetFontSize),
+			{Type: mygo.MenuItemSeparator},
+			menuItem("下一个标签", "Ctrl+Tab", func() { e.cycleTab(1) }),
+			menuItem("上一个标签", "Ctrl+Shift+Tab", func() { e.cycleTab(-1) }),
+		}},
 		{Role: mygo.RoleWindowMenu},
 	}))
 }
+
 func (e *editorWindow) cycleTab(delta int) {
+	if len(e.model.Tabs) <= 1 {
+		return
+	}
 	for i, t := range e.model.Tabs {
 		if t.ID == e.model.ActiveID {
 			n := (i + delta + len(e.model.Tabs)) % len(e.model.Tabs)
 			e.model.Activate(e.model.Tabs[n].ID)
-			e.invalidate()
+			e.bump()
 			return
 		}
 	}
@@ -278,9 +703,20 @@ func main() {
 	mygo.Theme.SetSource(mygo.ThemeDark)
 	mygo.App.WhenReady(func() {
 		e := &editorWindow{model: &workspace{}, sidebar: true}
+		e.initSignals()
 		appWindow = e
-		e.model.NewTab()
-		e.win = mygo.NewWindow(mygo.WindowOptions{Title: "MyGo Editor", Width: 1220, Height: 820, BackgroundColor: "#1f2329", StateKey: "workspace", Content: ui.View(e.view)})
+		nt := e.model.NewTab()
+		e.configureTabEditor(nt)
+		e.win = mygo.NewWindow(mygo.WindowOptions{
+			Title:           "MyGo Editor",
+			Width:           1280,
+			Height:          840,
+			MinWidth:        760,
+			MinHeight:       480,
+			BackgroundColor: "#181b20",
+			StateKey:        "workspace",
+			Content:         ui.View(e.view),
+		})
 		e.setupMenu()
 		e.win.OnClose(func(ev *mygo.CloseEvent) {
 			if e.closingApproved {
@@ -310,7 +746,7 @@ func main() {
 						continue
 					}
 					if info.IsDir() {
-						mygo.RunOnMain(func() { e.setProject(p) })
+						e.runOnUI(func() { e.setProject(p) })
 					} else {
 						e.loadPath(p)
 					}

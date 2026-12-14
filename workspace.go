@@ -8,8 +8,17 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+)
+
+type tabKind uint8
+
+const (
+	tabKindText tabKind = iota
+	tabKindImage
 )
 
 var ErrDiskChanged = errors.New("磁盘上的文件已更改")
@@ -35,6 +44,7 @@ type loadedFile struct {
 }
 type editorTab struct {
 	ID         uint64
+	Kind       tabKind
 	Path, Name string
 	Code       *editor.State
 	Language   string
@@ -42,6 +52,15 @@ type editorTab struct {
 	Identity   os.FileInfo
 	saved      content
 	stamp      fileStamp
+
+	// Image viewer tab fields (used when Kind == tabKindImage).
+	ImageBitmap *ui.Bitmap
+	ImageBytes  []byte
+	ImageWidth  int
+	ImageHeight int
+	ImageFormat string
+	ImageSize   int64
+	ImageZoom   float32 // 0 means fit-to-window
 }
 type workspace struct {
 	Tabs     []*editorTab
@@ -119,9 +138,60 @@ func (w *workspace) Close(id uint64, discard bool) error {
 	return ErrTabNotFound
 }
 func (t *editorTab) Snapshot() content {
+	if t == nil || t.Kind != tabKindText || t.Code == nil {
+		return content{}
+	}
 	return content{Text: t.Code.Buffer.String(), Ending: t.Code.Buffer.LineEnding(), BOM: t.saved.BOM}
 }
-func (t *editorTab) Dirty() bool { return t.Snapshot() != t.saved }
+func (t *editorTab) Dirty() bool {
+	if t == nil || t.Kind != tabKindText {
+		return false
+	}
+	return t.Snapshot() != t.saved
+}
+
+// DisambiguatedName returns tab's display title, appending its parent directory
+// when another open tab shares the same base filename.
+func (w *workspace) DisambiguatedName(t *editorTab) string {
+	if t == nil {
+		return ""
+	}
+	if t.Path == "" {
+		return t.Name
+	}
+	for _, other := range w.Tabs {
+		if other != t && other.Name == t.Name {
+			parent := filepath.Base(filepath.Dir(t.Path))
+			if parent != "" && parent != "." && parent != string(filepath.Separator) {
+				return parent + "/" + t.Name
+			}
+		}
+	}
+	return t.Name
+}
+
+// LastTextTab returns the active tab if it is a text tab, otherwise the most
+// recently opened text tab (or nil if none exist).
+func (w *workspace) LastTextTab() *editorTab {
+	if a := w.Active(); a != nil && a.Kind == tabKindText {
+		return a
+	}
+	for i := len(w.Tabs) - 1; i >= 0; i-- {
+		if w.Tabs[i].Kind == tabKindText {
+			return w.Tabs[i]
+		}
+	}
+	return nil
+}
+
+// IsImagePath reports whether path has a supported raster image extension.
+func IsImagePath(path string) bool {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp":
+		return true
+	}
+	return false
+}
 
 // canonicalPath follows existing symlinks, including parent-directory symlinks.
 // A dangling link is rejected instead of replacing the link itself.
