@@ -43,6 +43,7 @@ type editorWindow struct {
 	lightboxTitle  *ui.Signal[string]
 	imgCacheRev    *ui.Signal[uint64]
 	shotStudioOpen *ui.Signal[bool]
+	shotSession    *screenshotSession
 }
 
 var appWindow *editorWindow
@@ -697,6 +698,9 @@ func (e *editorWindow) setupMenu() {
 			{Type: mygo.MenuItemSeparator},
 			menuItem("插入图片…", "CmdOrCtrl+Shift+I", e.insertImageFilesDialog),
 			menuItem("粘贴剪贴板图片", "CmdOrCtrl+Shift+V", e.pasteImageFromClipboard),
+			menuItem("区域截图", "CmdOrCtrl+Shift+X", func() { e.startScreenshot(CaptureRegion) }),
+			menuItem("全屏截图（隐藏本窗口）", "", func() { e.startScreenshot(CaptureFullScreen) }),
+			menuItem("延时 3 秒截图", "", func() { e.startScreenshot(CaptureDelayed) }),
 			{Type: mygo.MenuItemSeparator},
 			menuItem("查找", "CmdOrCtrl+F", func() { e.command(editor.Find) }),
 			menuItem("替换", "CmdOrCtrl+Alt+F", func() { e.command(editor.FindReplace) }),

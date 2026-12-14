@@ -296,6 +296,7 @@ func (e *editorWindow) view() {
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyT, e.toggleTheme)
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyI, e.insertImageFilesDialog)
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyV, e.pasteImageFromClipboard)
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyX, func() { e.startScreenshot(CaptureRegion) })
 	ui.Shortcut(ui.Alt, ui.KeyZ, e.toggleWrap)
 	ui.Shortcut(ui.Cmd, ui.KeyEqual, func() { e.adjustFontSize(1) })
 	ui.Shortcut(ui.Cmd, ui.KeyMinus, func() { e.adjustFontSize(-1) })
@@ -345,9 +346,10 @@ func (e *editorWindow) view() {
 		})
 	})
 
-	// Command Palette & Image Lightbox overlays.
+	// Command Palette, Image Lightbox & Screenshot Studio overlays.
 	e.paletteView()
 	e.lightboxDialogView()
+	e.screenshotStudioDialogView()
 }
 
 func (e *editorWindow) topBarView() {
@@ -410,6 +412,17 @@ func (e *editorWindow) topBarView() {
 		ui.Box().Style(styleDividerV)
 
 		toolBtn(iconImage, "插图", "插入图片文件 ("+ui.ShortcutText(ui.Cmd|ui.Shift, ui.KeyI)+")", e.insertImageFilesDialog)
+
+		ui.MenuButton("", func(m *ui.Menu) {
+			m.Item("区域截图").Shortcut(ui.Cmd|ui.Shift, ui.KeyX).OnClick(func() { e.startScreenshot(CaptureRegion) })
+			m.Item("全屏截图（自动隐藏窗口）").OnClick(func() { e.startScreenshot(CaptureFullScreen) })
+			m.Item("延时 3 秒截图").OnClick(func() { e.startScreenshot(CaptureDelayed) })
+			m.Separator()
+			m.Item("粘贴剪贴板图片").Shortcut(ui.Cmd|ui.Shift, ui.KeyV).OnClick(e.pasteImageFromClipboard)
+		}).Label("截图").Style(styleToolbarBtn).Tooltip("内置截屏与裁剪标注 (" + ui.ShortcutText(ui.Cmd|ui.Shift, ui.KeyX) + ")").Children(func() {
+			ui.Icon(iconCamera).Style(styleIcon14)
+			ui.Text("截图").Style(s.FontSize(12), s.NoWrap(true))
+		})
 
 		ui.Box().Style(s.Grow(1))
 
@@ -860,6 +873,9 @@ func (e *editorWindow) paletteView() {
 			{ID: "save-as", Title: "另存为…", Keywords: "save as export", Shortcut: command.Shortcut{Mods: ui.Cmd | ui.Shift, Key: ui.KeyS}},
 			{ID: "insert-image", Title: "插入图片…", Detail: "选择本地图片并插入到当前文档（支持内联预览）", Keywords: "insert image photo picture", Shortcut: command.Shortcut{Mods: ui.Cmd | ui.Shift, Key: ui.KeyI}},
 			{ID: "paste-image", Title: "粘贴剪贴板图片", Detail: "将剪贴板中的图片保存到 assets 并插入文档", Keywords: "paste image clipboard", Shortcut: command.Shortcut{Mods: ui.Cmd | ui.Shift, Key: ui.KeyV}},
+			{ID: "shot-region", Title: "区域截图", Detail: "框选屏幕区域并裁剪/标注后插入或复制", Keywords: "screenshot capture region snip", Shortcut: command.Shortcut{Mods: ui.Cmd | ui.Shift, Key: ui.KeyX}},
+			{ID: "shot-full", Title: "全屏截图（自动隐藏窗口）", Detail: "短暂隐藏编辑器并截取整个桌面，进入裁剪工作台", Keywords: "screenshot capture fullscreen desktop"},
+			{ID: "shot-delay", Title: "延时 3 秒截图", Detail: "等待 3 秒切换到其他应用后自动截屏", Keywords: "screenshot capture delay timer"},
 			{ID: "toggle-inline-images", Title: "切换编辑器内联图片预览", Keywords: "inline image preview toggle"},
 			{ID: "find", Title: "查找文本", Keywords: "find search", Shortcut: command.Shortcut{Mods: ui.Cmd, Key: ui.KeyF}},
 			{ID: "replace", Title: "查找并替换", Keywords: "replace substitute", Shortcut: command.Shortcut{Mods: ui.Cmd | ui.Alt, Key: ui.KeyF}},
@@ -905,6 +921,12 @@ func (e *editorWindow) paletteView() {
 			e.insertImageFilesDialog()
 		case id == "paste-image":
 			e.pasteImageFromClipboard()
+		case id == "shot-region":
+			e.startScreenshot(CaptureRegion)
+		case id == "shot-full":
+			e.startScreenshot(CaptureFullScreen)
+		case id == "shot-delay":
+			e.startScreenshot(CaptureDelayed)
 		case id == "toggle-inline-images":
 			e.toggleInlineImages()
 		case id == "find":

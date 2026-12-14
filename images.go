@@ -179,7 +179,14 @@ func formatImageLink(alt, absImagePath, docPath, projectRoot string) string {
 		baseDir = projectRoot
 	}
 	if baseDir != "" {
-		if rel, err := filepath.Rel(baseDir, absImagePath); err == nil && !strings.HasPrefix(rel, "..") && !filepath.IsAbs(rel) {
+		if resolvedBase, err := filepath.EvalSymlinks(baseDir); err == nil {
+			baseDir = resolvedBase
+		}
+		resolvedImg := absImagePath
+		if r, err := filepath.EvalSymlinks(absImagePath); err == nil {
+			resolvedImg = r
+		}
+		if rel, err := filepath.Rel(baseDir, resolvedImg); err == nil && !strings.HasPrefix(rel, "..") && !filepath.IsAbs(rel) {
 			target = filepath.ToSlash(rel)
 		}
 	}
@@ -871,6 +878,11 @@ func (e *editorWindow) imageTabView(tab *editorTab) {
 						}
 						e.copyPNGBytes(pngBytes, "已复制图片到剪贴板")
 					}()
+				}
+			})
+			toolBtn(iconCrop, "裁剪/标注", "在截图工作台中裁剪或添加红框标注", func() {
+				if tab.Path != "" {
+					e.openImageInStudio(tab.Path)
 				}
 			})
 			toolBtn(iconImage, "插入到文档", "将此图片以 Markdown 格式插入到当前文本文档", func() {
