@@ -294,6 +294,8 @@ func (e *editorWindow) view() {
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyP, e.openPalette)
 	ui.Shortcut(ui.Cmd, ui.KeyB, e.toggleSidebar)
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyT, e.toggleTheme)
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyI, e.insertImageFilesDialog)
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyV, e.pasteImageFromClipboard)
 	ui.Shortcut(ui.Alt, ui.KeyZ, e.toggleWrap)
 	ui.Shortcut(ui.Cmd, ui.KeyEqual, func() { e.adjustFontSize(1) })
 	ui.Shortcut(ui.Cmd, ui.KeyMinus, func() { e.adjustFontSize(-1) })
@@ -343,8 +345,9 @@ func (e *editorWindow) view() {
 		})
 	})
 
-	// Command Palette overlay.
+	// Command Palette & Image Lightbox overlays.
 	e.paletteView()
+	e.lightboxDialogView()
 }
 
 func (e *editorWindow) topBarView() {
@@ -403,6 +406,10 @@ func (e *editorWindow) topBarView() {
 				ui.Icon(iconSave).Style(styleIcon14)
 				ui.Text("保存").Style(s.FontSize(12), s.NoWrap(true))
 			})
+
+		ui.Box().Style(styleDividerV)
+
+		toolBtn(iconImage, "插图", "插入图片文件 ("+ui.ShortcutText(ui.Cmd|ui.Shift, ui.KeyI)+")", e.insertImageFilesDialog)
 
 		ui.Box().Style(s.Grow(1))
 
@@ -591,6 +598,32 @@ func (e *editorWindow) editorPaneView(activeTabID *ui.Memo[uint64]) {
 				}).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 			})
 
+			// Inline image preview toggle (for text tabs)
+			ui.Show(func() bool {
+				_ = activeTabID.Get()
+				t := e.model.Active()
+				return t != nil && t.Kind == tabKindText
+			}, func() {
+				ui.ButtonBase().Label("内联图片").
+					Style(styleStatusPill, s.Dynamic(func() s.Attr {
+						if e.inlineImages.Get() {
+							return s.TextColor(s.Palette.Accent)
+						}
+						return s.Attr{}
+					})).
+					Tooltip("开启/关闭编辑器内图片实时预览").
+					OnClick(e.toggleInlineImages).
+					Children(func() {
+						ui.Icon(iconImage).Style(styleIcon12)
+						ui.Text(func() string {
+							if e.inlineImages.Get() {
+								return "图片预览: 开"
+							}
+							return "图片预览: 关"
+						}).Style(s.FontSize(11), s.NoWrap(true))
+					})
+			})
+
 			// Font zoom controls
 			ui.Row().Style(s.Gap(2), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 				ui.ButtonBase().Label("缩小字号").
@@ -627,8 +660,21 @@ func (e *editorWindow) editorPaneView(activeTabID *ui.Memo[uint64]) {
 				if tab == nil {
 					return
 				}
+				if tab.Kind == tabKindImage {
+					e.imageTabView(tab)
+					return
+				}
 				if tab.Kind == tabKindText && tab.Code != nil {
 					e.configureTabEditor(tab)
+					ui.Effect(func() {
+						tab.Code.Version()
+						_ = e.inlineImages.Get()
+						_ = e.imgCacheRev.Get()
+						ui.Untrack(func() struct{} {
+							tab.Code.SetBlocks(e.buildInlineImageBlocks(tab))
+							return struct{}{}
+						})
+					})
 					editor.View(tab.Code).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus()
 				}
 			})
@@ -812,6 +858,9 @@ func (e *editorWindow) paletteView() {
 			{ID: "folder", Title: "打开项目文件夹…", Detail: "在侧边栏浏览项目目录", Keywords: "open folder workspace project", Shortcut: command.Shortcut{Mods: ui.Cmd | ui.Shift, Key: ui.KeyO}},
 			{ID: "save", Title: "保存当前文件", Keywords: "save write", Shortcut: command.Shortcut{Mods: ui.Cmd, Key: ui.KeyS}},
 			{ID: "save-as", Title: "另存为…", Keywords: "save as export", Shortcut: command.Shortcut{Mods: ui.Cmd | ui.Shift, Key: ui.KeyS}},
+			{ID: "insert-image", Title: "插入图片…", Detail: "选择本地图片并插入到当前文档（支持内联预览）", Keywords: "insert image photo picture", Shortcut: command.Shortcut{Mods: ui.Cmd | ui.Shift, Key: ui.KeyI}},
+			{ID: "paste-image", Title: "粘贴剪贴板图片", Detail: "将剪贴板中的图片保存到 assets 并插入文档", Keywords: "paste image clipboard", Shortcut: command.Shortcut{Mods: ui.Cmd | ui.Shift, Key: ui.KeyV}},
+			{ID: "toggle-inline-images", Title: "切换编辑器内联图片预览", Keywords: "inline image preview toggle"},
 			{ID: "find", Title: "查找文本", Keywords: "find search", Shortcut: command.Shortcut{Mods: ui.Cmd, Key: ui.KeyF}},
 			{ID: "replace", Title: "查找并替换", Keywords: "replace substitute", Shortcut: command.Shortcut{Mods: ui.Cmd | ui.Alt, Key: ui.KeyF}},
 			{ID: "goto", Title: "跳转到指定行", Keywords: "goto line jump", Shortcut: command.Shortcut{Mods: ui.Ctrl, Key: ui.KeyG}},
@@ -852,6 +901,12 @@ func (e *editorWindow) paletteView() {
 			e.save(false)
 		case id == "save-as":
 			e.save(true)
+		case id == "insert-image":
+			e.insertImageFilesDialog()
+		case id == "paste-image":
+			e.pasteImageFromClipboard()
+		case id == "toggle-inline-images":
+			e.toggleInlineImages()
 		case id == "find":
 			e.command(editor.Find)
 		case id == "replace":

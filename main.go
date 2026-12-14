@@ -306,6 +306,13 @@ func (e *editorWindow) configureTabEditor(t *editorTab) {
 	t.Code.Font = editor.Font{Family: "monospace", Size: e.fontSize.Peek()}
 	t.Code.LineHeight = 1.62
 	t.Code.ReadOnly = e.busy
+	t.Code.OnInput = func(ev editor.InputEvent) bool {
+		if (ev.Kind == editor.InputCommand && (ev.Text == "paste" || ev.Text == "pasteAndMatchStyle")) ||
+			(ev.Kind == editor.InputKeyDown && ev.Key == ui.KeyV && ev.Mods == ui.Cmd) {
+			return e.tryInterceptImagePaste(t, false)
+		}
+		return false
+	}
 	applyTabLanguage(t)
 }
 
@@ -573,6 +580,24 @@ func (e *editorWindow) requestClose(quit bool) {
 func (e *editorWindow) openPath(path string) { e.action(func() { e.loadPath(path) }) }
 
 func (e *editorWindow) loadPath(path string) {
+	if IsImagePath(path) {
+		loaded, err := readImageFile(path)
+		if err != nil {
+			e.report(err)
+			return
+		}
+		e.runOnUI(func() {
+			if len(e.model.Tabs) == 1 {
+				first := e.model.Tabs[0]
+				if first.Kind == tabKindText && first.Path == "" && !first.Dirty() && first.Code.Buffer.Len() == 0 {
+					_ = e.model.Close(first.ID, true)
+				}
+			}
+			e.model.ApplyOpenImage(loaded)
+			e.bump()
+		})
+		return
+	}
 	loaded, err := readFile(path)
 	if err != nil {
 		e.report(err)
@@ -608,6 +633,10 @@ func (e *editorWindow) handleDroppedFiles(paths []string) {
 	if len(paths) == 0 || e.busy {
 		return
 	}
+	activeIsText := false
+	if active := e.model.Active(); active != nil && active.Kind == tabKindText {
+		activeIsText = true
+	}
 	e.action(func() {
 		for _, p := range paths {
 			info, err := os.Stat(p)
@@ -617,6 +646,12 @@ func (e *editorWindow) handleDroppedFiles(paths []string) {
 			}
 			if info.IsDir() {
 				e.runOnUI(func() { e.setProject(p) })
+			} else if IsImagePath(p) && activeIsText {
+				canon, cerr := canonicalPath(p)
+				if cerr != nil {
+					canon = p
+				}
+				e.runOnUI(func() { e.insertImageRefAtCursor(canon, "") })
 			} else {
 				e.loadPath(p)
 			}
@@ -660,6 +695,9 @@ func (e *editorWindow) setupMenu() {
 		{Label: "代码", Submenu: []*mygo.MenuItem{
 			menuItem("命令面板…", "CmdOrCtrl+K", e.openPalette),
 			{Type: mygo.MenuItemSeparator},
+			menuItem("插入图片…", "CmdOrCtrl+Shift+I", e.insertImageFilesDialog),
+			menuItem("粘贴剪贴板图片", "CmdOrCtrl+Shift+V", e.pasteImageFromClipboard),
+			{Type: mygo.MenuItemSeparator},
 			menuItem("查找", "CmdOrCtrl+F", func() { e.command(editor.Find) }),
 			menuItem("替换", "CmdOrCtrl+Alt+F", func() { e.command(editor.FindReplace) }),
 			menuItem("跳转行", "Ctrl+G", func() { e.command(editor.GoToLine) }),
@@ -671,6 +709,7 @@ func (e *editorWindow) setupMenu() {
 		{Label: "视图", Submenu: []*mygo.MenuItem{
 			menuItem("切换项目树", "CmdOrCtrl+B", e.toggleSidebar),
 			menuItem("切换自动换行", "Alt+Z", e.toggleWrap),
+			menuItem("切换内联图片预览", "", e.toggleInlineImages),
 			menuItem("切换浅色/深色主题", "CmdOrCtrl+Shift+T", e.toggleTheme),
 			{Type: mygo.MenuItemSeparator},
 			menuItem("放大字号", "CmdOrCtrl+=", func() { e.adjustFontSize(1) }),
