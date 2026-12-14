@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	"runtime"
 	"syscall"
 	"unsafe"
 )
@@ -21,11 +22,13 @@ var (
 	procReleaseDC              = winUser32.NewProc("ReleaseDC")
 	procCreateCompatibleDC     = winGdi32.NewProc("CreateCompatibleDC")
 	procDeleteDC               = winGdi32.NewProc("DeleteDC")
+	procCreateDIBSection       = winGdi32.NewProc("CreateDIBSection")
 	procCreateCompatibleBitmap = winGdi32.NewProc("CreateCompatibleBitmap")
 	procSelectObject           = winGdi32.NewProc("SelectObject")
 	procDeleteObject           = winGdi32.NewProc("DeleteObject")
 	procBitBlt                 = winGdi32.NewProc("BitBlt")
 	procGetDIBits              = winGdi32.NewProc("GetDIBits")
+	procGdiFlush               = winGdi32.NewProc("GdiFlush")
 )
 
 const (
@@ -60,10 +63,21 @@ type bitmapInfo struct {
 	BmiColors [1]uint32
 }
 
+// On Windows, CaptureRegion captures the desktop via GDI and opens the built-in
+// Crop Studio, so hide the editor briefly before capturing in all modes.
+func shouldHideWindowForCapture(_ CaptureMode) bool {
+	return true
+}
+
 // captureScreenPlatform captures the Windows desktop using pure-Go Win32 GDI
 // (zero CGO, zero external dependencies, works in locked-down environments).
-// Interactive region selection is handled cleanly by the built-in Crop Studio.
+// Uses CreateDIBSection + BitBlt + GdiFlush (avoiding GetDIBits while a bitmap
+// is selected into a DC), with a properly deselected GetDIBits fallback.
 func captureScreenPlatform(_ CaptureMode) ([]byte, error) {
+	// Pin to one OS thread for Win32 GDI handle affinity and GetLastError accuracy.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+
 	x := int(int32(getSystemMetric(smXVirtualScreen)))
 	y := int(int32(getSystemMetric(smYVirtualScreen)))
 	w := int(int32(getSystemMetric(smCXVirtualScreen)))
@@ -89,24 +103,6 @@ func captureScreenPlatform(_ CaptureMode) ([]byte, error) {
 	}
 	defer procDeleteDC.Call(hdcMem)
 
-	hbm, _, _ := procCreateCompatibleBitmap.Call(hdcScreen, uintptr(w), uintptr(h))
-	if hbm == 0 {
-		return nil, errors.New("无法创建兼容位图 (CreateCompatibleBitmap)")
-	}
-	defer procDeleteObject.Call(hbm)
-
-	oldObj, _, _ := procSelectObject.Call(hdcMem, hbm)
-	defer procSelectObject.Call(hdcMem, oldObj)
-
-	ok, _, err := procBitBlt.Call(
-		hdcMem, 0, 0, uintptr(w), uintptr(h),
-		hdcScreen, uintptr(x), uintptr(y),
-		srccopy|captureBlt,
-	)
-	if ok == 0 {
-		return nil, fmt.Errorf("Windows 截屏失败 (BitBlt): %v", err)
-	}
-
 	var bi bitmapInfo
 	bi.BmiHeader.BiSize = uint32(unsafe.Sizeof(bi.BmiHeader))
 	bi.BmiHeader.BiWidth = int32(w)
@@ -114,11 +110,50 @@ func captureScreenPlatform(_ CaptureMode) ([]byte, error) {
 	bi.BmiHeader.BiPlanes = 1
 	bi.BmiHeader.BiBitCount = 32
 	bi.BmiHeader.BiCompression = biRGB
+	bi.BmiHeader.BiSizeImage = uint32(w * h * 4)
+
+	// Primary path: CreateDIBSection gives direct access to 32-bit BGRA pixels.
+	var bitsPtr unsafe.Pointer
+	hbm, _, _ := procCreateDIBSection.Call(
+		hdcScreen,
+		uintptr(unsafe.Pointer(&bi)),
+		dibRGBColors,
+		uintptr(unsafe.Pointer(&bitsPtr)),
+		0,
+		0,
+	)
+	if hbm != 0 && bitsPtr != nil {
+		defer procDeleteObject.Call(hbm)
+		oldObj, _, _ := procSelectObject.Call(hdcMem, hbm)
+		ok, err := bitBltScreen(hdcMem, hdcScreen, x, y, w, h)
+		_, _, _ = procGdiFlush.Call()
+		_, _, _ = procSelectObject.Call(hdcMem, oldObj)
+		if !ok {
+			return nil, fmt.Errorf("Windows 截屏失败 (BitBlt): %v", err)
+		}
+		raw := unsafe.Slice((*byte)(bitsPtr), w*h*4)
+		return encodeBGRAAsPNG(raw, w, h)
+	}
+
+	// Fallback path: CreateCompatibleBitmap + BitBlt + deselect + GetDIBits.
+	// Win32 requires hbm NOT to be selected into any DC when calling GetDIBits.
+	hbmCompat, _, _ := procCreateCompatibleBitmap.Call(hdcScreen, uintptr(w), uintptr(h))
+	if hbmCompat == 0 {
+		return nil, errors.New("无法创建兼容位图 (CreateCompatibleBitmap)")
+	}
+	defer procDeleteObject.Call(hbmCompat)
+
+	oldObj, _, _ := procSelectObject.Call(hdcMem, hbmCompat)
+	ok, err := bitBltScreen(hdcMem, hdcScreen, x, y, w, h)
+	_, _, _ = procSelectObject.Call(hdcMem, oldObj) // Must deselect before GetDIBits!
+	if !ok {
+		return nil, fmt.Errorf("Windows 截屏失败 (BitBlt): %v", err)
+	}
 
 	raw := make([]byte, w*h*4)
 	lines, _, err := procGetDIBits.Call(
-		hdcMem,
-		hbm,
+		hdcScreen,
+		hbmCompat,
 		0,
 		uintptr(h),
 		uintptr(unsafe.Pointer(&raw[0])),
@@ -128,9 +163,29 @@ func captureScreenPlatform(_ CaptureMode) ([]byte, error) {
 	if lines == 0 {
 		return nil, fmt.Errorf("读取屏幕像素失败 (GetDIBits): %v", err)
 	}
+	return encodeBGRAAsPNG(raw, w, h)
+}
 
+func bitBltScreen(hdcMem, hdcScreen uintptr, x, y, w, h int) (bool, error) {
+	ok, _, err := procBitBlt.Call(
+		hdcMem, 0, 0, uintptr(w), uintptr(h),
+		hdcScreen, uintptr(int32(x)), uintptr(int32(y)),
+		srccopy|captureBlt,
+	)
+	if ok != 0 {
+		return true, nil
+	}
+	// Some virtual/RDP display drivers reject CAPTUREBLT; retry with plain SRCCOPY.
+	ok, _, err = procBitBlt.Call(
+		hdcMem, 0, 0, uintptr(w), uintptr(h),
+		hdcScreen, uintptr(int32(x)), uintptr(int32(y)),
+		srccopy,
+	)
+	return ok != 0, err
+}
+
+func encodeBGRAAsPNG(raw []byte, w, h int) ([]byte, error) {
 	img := image.NewNRGBA(image.Rect(0, 0, w, h))
-	// Convert BGRA -> RGBA (opaque).
 	dst := img.Pix
 	for i := 0; i < len(raw); i += 4 {
 		dst[i+0] = raw[i+2]
@@ -138,7 +193,6 @@ func captureScreenPlatform(_ CaptureMode) ([]byte, error) {
 		dst[i+2] = raw[i+0]
 		dst[i+3] = 255
 	}
-
 	var out bytes.Buffer
 	if err := png.Encode(&out, img); err != nil {
 		return nil, err

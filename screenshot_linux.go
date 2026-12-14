@@ -11,6 +11,10 @@ import (
 	"strings"
 )
 
+func shouldHideWindowForCapture(mode CaptureMode) bool {
+	return mode == CaptureFullScreen || mode == CaptureDelayed
+}
+
 func captureScreenPlatform(mode CaptureMode) ([]byte, error) {
 	tmpFile, err := os.CreateTemp("", "mygo-shot-*.png")
 	if err != nil {

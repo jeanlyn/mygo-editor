@@ -187,7 +187,7 @@ func (e *editorWindow) startScreenshot(mode CaptureMode) {
 	if e.busy {
 		return
 	}
-	hideWin := mode == CaptureFullScreen || mode == CaptureDelayed
+	hideWin := shouldHideWindowForCapture(mode)
 	if mode == CaptureDelayed {
 		e.notify("3 秒后自动截屏，请切换到目标界面…")
 	}
