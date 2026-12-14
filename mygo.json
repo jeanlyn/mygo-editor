@@ -10,13 +10,35 @@
   },
   "fileAssociations": [
     {
-      "ext": ["md", "markdown", "txt", "go", "js", "ts", "json", "py", "rs", "yaml", "yml", "toml", "sql", "sh"],
+      "ext": [
+        "md",
+        "markdown",
+        "txt",
+        "go",
+        "js",
+        "ts",
+        "json",
+        "py",
+        "rs",
+        "yaml",
+        "yml",
+        "toml",
+        "sql",
+        "sh"
+      ],
       "name": "Source & Markdown Document",
       "mimeType": "text/plain",
       "role": "Editor"
     },
     {
-      "ext": ["png", "jpg", "jpeg", "gif", "webp", "bmp"],
+      "ext": [
+        "png",
+        "jpg",
+        "jpeg",
+        "gif",
+        "webp",
+        "bmp"
+      ],
       "name": "Image File",
       "mimeType": "image/png",
       "role": "Viewer"
