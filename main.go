@@ -692,6 +692,9 @@ func (e *editorWindow) setupMenu() {
 			menuItem("保存", "CmdOrCtrl+S", func() { e.save(false) }),
 			menuItem("另存为…", "CmdOrCtrl+Shift+S", func() { e.save(true) }),
 			{Type: mygo.MenuItemSeparator},
+			menuItem("导出为 PDF…", "", func() { e.exportActiveDoc("pdf") }),
+			menuItem("导出为 Word (.docx)…", "", func() { e.exportActiveDoc("docx") }),
+			{Type: mygo.MenuItemSeparator},
 			menuItem("关闭标签", "CmdOrCtrl+W", func() {
 				if t := e.model.Active(); t != nil {
 					e.closeTab(t)

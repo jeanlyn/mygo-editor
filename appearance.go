@@ -444,6 +444,14 @@ func (e *editorWindow) topBarView() {
 			ui.Text("截图").Style(s.FontSize(12), s.NoWrap(true))
 		})
 
+		ui.MenuButton("", func(m *ui.Menu) {
+			m.Item("导出为 PDF (.pdf)…").OnClick(func() { e.exportActiveDoc("pdf") })
+			m.Item("导出为 Word (.docx)…").OnClick(func() { e.exportActiveDoc("docx") })
+		}).Label("导出").Style(styleToolbarBtn).Tooltip("将当前文档导出为 PDF 或 Word (.docx) 发给他人查看").Children(func() {
+			ui.Icon(iconExport).Style(styleIcon14)
+			ui.Text("导出").Style(s.FontSize(12), s.NoWrap(true))
+		})
+
 		ui.Box().Style(s.Grow(1))
 
 		// Search / Replace / Go to line / Command Palette / Theme toggle
@@ -922,6 +930,8 @@ func (e *editorWindow) paletteView() {
 			{ID: "folder", Title: "打开项目文件夹…", Detail: "在侧边栏浏览项目目录", Keywords: "open folder workspace project", Shortcut: command.Shortcut{Mods: ui.Cmd | ui.Shift, Key: ui.KeyO}},
 			{ID: "save", Title: "保存当前文件", Keywords: "save write", Shortcut: command.Shortcut{Mods: ui.Cmd, Key: ui.KeyS}},
 			{ID: "save-as", Title: "另存为…", Keywords: "save as export", Shortcut: command.Shortcut{Mods: ui.Cmd | ui.Shift, Key: ui.KeyS}},
+			{ID: "export-pdf", Title: "导出为 PDF (.pdf)…", Detail: "将当前文档及内联图片排版分页导出为 PDF", Keywords: "export pdf print share"},
+			{ID: "export-docx", Title: "导出为 Word (.docx)…", Detail: "将当前文档及图片打包为可编辑的 Word 文档", Keywords: "export word docx doc share"},
 			{ID: "insert-image", Title: "插入图片…", Detail: "选择本地图片并插入到当前文档（支持内联预览）", Keywords: "insert image photo picture", Shortcut: command.Shortcut{Mods: ui.Cmd | ui.Shift, Key: ui.KeyI}},
 			{ID: "paste-image", Title: "粘贴剪贴板图片", Detail: "将剪贴板中的图片保存到 assets 并插入文档", Keywords: "paste image clipboard", Shortcut: command.Shortcut{Mods: ui.Cmd | ui.Shift, Key: ui.KeyV}},
 			{ID: "shot-region", Title: "区域截图", Detail: "框选屏幕区域并裁剪/标注后插入或复制", Keywords: "screenshot capture region snip", Shortcut: command.Shortcut{Mods: ui.Cmd | ui.Shift, Key: ui.KeyX}},
@@ -976,6 +986,10 @@ func (e *editorWindow) paletteView() {
 			e.save(false)
 		case id == "save-as":
 			e.save(true)
+		case id == "export-pdf":
+			e.exportActiveDoc("pdf")
+		case id == "export-docx":
+			e.exportActiveDoc("docx")
 		case id == "insert-image":
 			e.insertImageFilesDialog()
 		case id == "paste-image":
