@@ -735,7 +735,7 @@ func (e *editorWindow) editorPaneView(activeTabID *ui.Memo[uint64]) {
 					ui.Effect(func() {
 						tab.Code.Version()
 						_ = tab.Code.Selections()
-						_ = tab.Code.Composing()
+						_, _, _ = tab.Code.MarkedRange()
 						_ = e.inlineImages.Get()
 						_ = e.livePreview.Get()
 						_ = e.imgCacheRev.Get()

@@ -105,6 +105,69 @@ func TestObsidianLivePreviewAndImageClickToReveal(t *testing.T) {
 	}
 }
 
+func TestIMECompositionDoesNotExpandUnrelatedLines(t *testing.T) {
+	dir := t.TempDir()
+	assetsDir := filepath.Join(dir, "assets")
+	if err := os.MkdirAll(assetsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	imgPath := filepath.Join(assetsDir, "shot.png")
+	if err := os.WriteFile(imgPath, makeSamplePNG(t, 240, 160), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := inlineImgCache.preloadSync(imgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	doc := strings.Join([]string{
+		"# 是的",
+		"![图片](assets/shot.png)",
+		"",
+		"| 列A | 列B |",
+		"| --- | --- |",
+		"| 值1 | 值2 |",
+		"",
+		"# ",
+	}, "\n")
+
+	w := &workspace{}
+	tab := w.NewTab()
+	tab.Path = filepath.Join(dir, "ime.md")
+	tab.Name = "ime.md"
+	tab.Code.Buffer.Set(doc)
+	tab.Code.GoTo(editor.Pos{Line: 7, Col: 2})
+
+	e := &editorWindow{model: w, sidebar: false}
+	tt := ui.NewTester(e.view, 1100, 820)
+	tt.Frame()
+
+	// Simulate active Chinese IME preedit composition ("kai") on the last line.
+	tt.Compose("kai", 3)
+	tt.Frame()
+
+	if !tab.Code.Composing() {
+		t.Fatal("expected editor to be in IME composing state")
+	}
+	// Unrelated table on lines 3-5 must stay rendered (not expanded back to raw Markdown pipes).
+	if !tt.HasText("列A") || !tt.HasText("值1") {
+		t.Fatalf("IME composition on line 7 collapsed unrelated table preview: %v", tt.Texts())
+	}
+	// Unrelated heading on line 0 must keep its "# " marker hidden during IME composition on line 7.
+	line0Start := tab.Code.Buffer.Offset(editor.Pos{Line: 0})
+	r0, ok0 := tab.Code.Rect(line0Start)
+	r2, ok2 := tab.Code.Rect(line0Start + 2)
+	if !ok0 || !ok2 || r0.X != r2.X {
+		t.Fatalf("expected '# ' on line 0 to stay hidden during IME composition on line 7 (ok=%v/%v x=%.1f vs %.1f)", ok0, ok2, r0.X, r2.X)
+	}
+	if !tt.HasText("内联图片: 图片") {
+		t.Fatalf("expected inline image block to remain mounted during IME composition: %v", tt.Texts())
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Fatalf("untracked signal reads: %v", u)
+	}
+}
+
 func TestObsidianFormattingHelpers(t *testing.T) {
 	w := &workspace{}
 	tab := w.NewTab()

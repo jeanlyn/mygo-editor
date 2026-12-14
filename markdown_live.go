@@ -85,7 +85,15 @@ func (e *editorWindow) applyEditorVisuals(tab *editorTab) {
 			carets[ln] = true
 		}
 	}
-	composing := st.Composing()
+	// Only treat the line(s) actively being composed by an IME as touched —
+	// never expand unrelated headings, images, or tables elsewhere in the document.
+	if mStart, mEnd, ok := st.MarkedRange(); ok {
+		startLine := buf.Pos(mStart).Line
+		endLine := buf.Pos(mEnd).Line
+		for ln := startLine; ln <= endLine; ln++ {
+			carets[ln] = true
+		}
+	}
 
 	projRoot := ""
 	if e.project != nil && e.project.Root != nil {
@@ -110,7 +118,7 @@ func (e *editorWindow) applyEditorVisuals(tab *editorTab) {
 		}
 
 		lineStart := buf.Offset(editor.Pos{Line: i})
-		onCaret := carets[i] || composing
+		onCaret := carets[i]
 
 		// 1. Standalone Markdown image line: hide raw ![alt](path) when caret is elsewhere!
 		if inlineOn {
@@ -183,7 +191,7 @@ func (e *editorWindow) applyEditorVisuals(tab *editorTab) {
 		// 3. Markdown Tables: replace raw pipe lines with styled native table when caret is outside.
 		if strings.HasPrefix(trimmed, "|") && i+1 < lineCount && reTableSepLn.MatchString(buf.Line(i+1)) {
 			last := i + 1
-			touched := carets[i] || carets[i+1] || composing
+			touched := carets[i] || carets[i+1]
 			for last+1 < lineCount && strings.HasPrefix(strings.TrimSpace(buf.Line(last+1)), "|") {
 				last++
 				if carets[last] {
