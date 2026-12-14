@@ -25,17 +25,21 @@ Windows PowerShell：`$env:CGO_ENABLED="0"; go run .`。
 ## 核心功能
 
 - **MyGo 1.0 原生保留式界面**：
+  - 一体化无冗余标题栏（`TitleBarHiddenInset`），系统窗口按钮融入顶部工具栏，支持空白处拖拽移动窗口与双击缩放。
   - 支持 **深色（Obsidian Slate）** 与 **浅色（Warm Paper）** 双主题一键切换（`Cmd/Ctrl+Shift+T`）。
   - 可拖拽调整宽度的项目侧栏（`ui.Split`，双击分割线恢复默认宽度），支持实时文件筛选、隐藏文件开关、全部折叠与**保留展开状态的刷新**。
   - 升级标签栏：支持 `+` 快捷新建标签、同名文件自动区分父目录、悬停路径提示、右键菜单（关闭 / 关闭其他标签 / 复制路径 / 另存为）。
   - 内置 **命令面板**（`Cmd/Ctrl+K` 或 `Cmd/Ctrl+Shift+P`）、字号缩放（`Cmd/Ctrl+=/−/0`）、可点击状态栏（跳转行、LF/CRLF 切换、选中字数统计）、Toast 反馈与文件拖放遮罩。
-- **编辑器图片能力（放图 & 内联预览）**：
-  - **编辑器内联图片块**：自动识别 Markdown `![alt](path)` 与 HTML `<img src="...">` 引用（支持 PNG/JPEG/GIF/WebP/BMP），在代码/笔记行下方实时渲染图片预览卡片，支持点击放大（Lightbox）、一键复制图片、在新标签打开。
+- **Obsidian 风格 Markdown 实时预览 & 极简内联图片**：
+  - 支持 **实时预览 / 源码模式** 一键切换（`Cmd/Ctrl+E`）：标题分级字号渲染、非光标行自动隐藏 Markdown 语法符号（兼容中文输入法 `MarkedRange` 局部感知，打拼音不惊动无关行）、可点击切换的 `- [ ]`/`- [x]` 待办复选框、原生表格渲染以及常用 Markdown 快捷格式命令。
+  - **极简点击展开图片**：非光标行自动隐藏原始 `![alt](path)` 源码行，平时仅展示干净圆角图片；点击图片后才展开尺寸信息与快捷操作（Lightbox 放大、复制、裁剪标注、展开源码、新标签打开）。
   - **4 种放图方式**：
     1. 剪贴板粘贴图片（`Cmd/Ctrl+V` 自动检测纯图片剪贴板，或 `Cmd/Ctrl+Shift+V` 强制粘贴剪贴板图片），自动落盘到文档旁 `assets/` 目录并插入便携相对路径。
     2. 工具栏 / 快捷键插入本地图片（`Cmd/Ctrl+Shift+I`）。
     3. 直接将本地图片拖放到编辑器窗口插入。
     4. 点击项目树中的图片文件在 **独立图片查看标签页** 中打开（支持缩放、适应窗口、1:1、复制、裁剪/标注、一键插入当前文档）。
+- **导出 PDF 与 Word (`.docx`) 文档**：
+  - 顶部工具栏「导出」菜单或文件菜单一键导出 `.pdf` / `.docx`，纯 Go 零外部依赖，完整支持中文排版、表格、代码块与**自动内嵌本地图片**，方便发给他人直接查阅。
 - **内置跨平台截图与裁剪标注工具**：
   - 支持 **区域截图**（`Cmd/Ctrl+Shift+X`）、**全屏截图（自动短暂隐藏本窗口）**、**延时 3 秒截图**。
   - 零 CGO 实现：macOS 使用系统 `screencapture`；Windows 使用纯 Go Win32 GDI `BitBlt`（不依赖 PowerShell 或第三方截图软件，适合受限/内网环境）；Linux 自动适配 `grim`+`slurp`、`gnome-screenshot`、`xfce4-screenshooter`、`scrot`、`import`。
@@ -57,6 +61,7 @@ Windows PowerShell：`$env:CGO_ENABLED="0"; go run .`。
 | 关闭标签 | Cmd/Ctrl+W |
 | 切换标签 | Ctrl+Tab / Ctrl+Shift+Tab |
 | 显示/隐藏项目树 | Cmd/Ctrl+B |
+| 切换 Obsidian 实时预览 / 源码 | Cmd/Ctrl+E |
 | 切换浅色/深色主题 | Cmd/Ctrl+Shift+T |
 | 切换自动换行 | Alt+Z |
 | 放大 / 缩小 / 重置字号 | Cmd/Ctrl+= / - / 0 |

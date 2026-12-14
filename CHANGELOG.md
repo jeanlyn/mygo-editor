@@ -5,13 +5,17 @@
 ### Highlights
 - **MyGo 1.0 Upgrade**: Migrated from immediate-mode pre-1.0 MyGo to retained, signal-based **MyGo v1.0.0-beta.13** (`CGO_ENABLED=0`, GPU-accelerated native UI).
 - **UI & Interaction Overhaul**:
+  - Unified hidden title bar (`TitleBarHiddenInset`) integrating macOS/Windows/Linux window controls directly into the top toolbar.
   - Refined **Obsidian Slate Dark** & **Warm Paper Light** themes with instant toggle (`Cmd/Ctrl+Shift+T`).
   - Resizable project sidebar (`ui.Split`) with double-click reset, live quick-filter search, hidden dotfiles toggle, collapse-all, and expand-preserving refresh.
   - Upgraded tab strip with `+` quick-new button, duplicate filename disambiguation, tooltips, and right-click context menu (Close, Close Others, Copy Path, Save As).
   - Command Palette (`Cmd/Ctrl+K` / `Cmd/Ctrl+Shift+P`), font size zoom (`Cmd/Ctrl+=/−/0`), clickable status bar pills (Go to Line, LF/CRLF toggle, selection count), toast feedback, and drag-and-drop overlay.
-- **Image Support in Editor**:
-  - Real-time **inline image preview blocks** right beneath Markdown/HTML image lines (`![alt](path)` / `<img src="...">`), supporting PNG, JPEG, GIF, WebP, and BMP with async decoding cache, Lightbox zoom modal, and one-click copy/open.
+- **Obsidian-Style Markdown Live Preview & Clean Inline Images**:
+  - Real-time **Obsidian Live Preview** (`Cmd/Ctrl+E` to switch between Live Preview and Source mode): scaled headings, hidden syntax delimiters off the caret line (with IME `MarkedRange`-scoped updates so typing Chinese never disturbs unrelated lines), clickable task checkboxes (`- [ ]` / `- [x]`), native rendered Markdown tables, blockquotes, horizontal rules, and formatting commands.
+  - Clean **click-to-reveal inline images**: raw `![alt](path)` source lines hide automatically off the caret line and render only the crisp image; click any image to reveal dimensions and quick actions (Lightbox zoom, copy, crop/annotate, edit source, open in tab).
   - 4 ways to add images: clipboard paste (`Cmd/Ctrl+V` / `Cmd/Ctrl+Shift+V`), Insert Image file dialog (`Cmd/Ctrl+Shift+I`), drag-and-drop onto the editor, and dedicated **Image Viewer tabs** with zoom/fit/1:1/copy/insert controls.
+- **Export to PDF & Word (`.docx`)**:
+  - Pure-Go, zero-dependency export for sharing documents with users: `.docx` (OOXML with headings, styled text, tables, code blocks, and embedded PNG images) and paginated A4 `.pdf` (full CJK/Chinese typography, tables, code blocks, embedded images, and page footers).
 - **Built-in Screenshot & Crop/Annotate Studio**:
   - Cross-platform zero-CGO screen capture: macOS (`screencapture`), Windows (pure-Go Win32 GDI `BitBlt` — zero PowerShell/external tools, works in restricted enterprise environments), and Linux (`grim`+`slurp`, `gnome-screenshot`, `xfce4-screenshooter`, `scrot`, `import`).
   - Region capture (`Cmd/Ctrl+Shift+X`), Full-screen capture (auto-hides editor briefly), and 3-second delayed capture.

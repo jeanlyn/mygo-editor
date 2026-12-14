@@ -271,8 +271,9 @@ jobs:
             Pure-Go, GPU-accelerated native desktop code & note editor powered by [MyGo 1.0](https://mygo.run/) (`CGO_ENABLED=0`, zero Electron / zero WebView).
 
             ### Highlights
-            - **MyGo 1.0 Native Retained UI**: Obsidian-slate Dark & Warm Paper Light themes (`Cmd/Ctrl+Shift+T`), resizable sidebar (`ui.Split`), live tree filter, command palette (`Cmd/Ctrl+K`), font zoom, clickable status bar pills, and toast feedback.
-            - **Inline Image Support**: Paste from clipboard (`Cmd/Ctrl+V` / `Cmd/Ctrl+Shift+V`), insert local images (`Cmd/Ctrl+Shift+I`), drag-and-drop images directly into documents with real-time inline previews, Lightbox zoom, and dedicated Image Viewer tabs.
+            - **MyGo 1.0 Unified Native UI**: Hidden inset title bar integrated directly into the toolbar, Obsidian-slate Dark & Warm Paper Light themes (`Cmd/Ctrl+Shift+T`), resizable sidebar (`ui.Split`), live tree filter, command palette (`Cmd/Ctrl+K`), font zoom, clickable status bar pills, and toast feedback.
+            - **Obsidian-Style Markdown Live Preview & Clean Inline Images**: Live Preview (`Cmd/Ctrl+E`) with scaled headings, clickable task checkboxes, rendered tables, IME-safe editing, and distraction-free inline images (raw `![alt](path)` and info bar stay hidden until clicked; paste via `Cmd/Ctrl+V`, insert via `Cmd/Ctrl+Shift+I`, drag-and-drop, or view in dedicated Image tabs).
+            - **Pure-Go PDF & Word (`.docx`) Export**: One-click export from the toolbar/menu with full CJK/Chinese typography, tables, code blocks, and embedded local images.
             - **Built-in Screenshot & Crop/Annotate Studio**: Cross-platform region (`Cmd/Ctrl+Shift+X`), full-screen, and 3-second delayed capture (pure-Go Win32 GDI on Windows, native `screencapture` on macOS, standard desktop capture tools on Linux) with built-in crop & red highlight box annotations.
 
             ### Downloads
