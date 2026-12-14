@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1
+
+### Bug Fixes
+- **Windows Screenshot (`GetDIBits`)**: Switched Win32 GDI screen capture to `CreateDIBSection` + `BitBlt` + `GdiFlush` (with a properly deselected `GetDIBits` fallback, `runtime.LockOSThread()` affinity, and `SRCCOPY` fallback for RDP/virtual display drivers).
+- **Windows Region Capture UX**: Briefly hides the editor window before capturing the desktop in all Windows capture modes so the built-in Crop & Annotate Studio captures underlying desktop content cleanly.
+
 ## 0.2.0
 
 ### Highlights
