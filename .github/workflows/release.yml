@@ -273,7 +273,7 @@ jobs:
             ### Highlights
             - **Unified Native UI**: Hidden inset title bar integrated directly into the toolbar, Obsidian-slate Dark & Warm Paper Light themes (`Cmd/Ctrl+Shift+T`), resizable sidebar, live tree filter, command palette (`Cmd/Ctrl+K`), font zoom, clickable status bar pills, and toast feedback.
             - **Obsidian-Style Markdown Live Preview & Clean Inline Images**: Live Preview (`Cmd/Ctrl+E`) with scaled headings, clickable task checkboxes, rendered tables, IME-safe editing, and distraction-free inline images (raw `![alt](path)` and info bar stay hidden until clicked; paste via `Cmd/Ctrl+V`, insert via `Cmd/Ctrl+Shift+I`, drag-and-drop, or view in dedicated Image tabs).
-            - **Unified 1:1 Region Snipping Overlay (macOS / Windows / Linux)**: WeChat/Snipaste-style full-screen capture (`Cmd/Ctrl+Shift+X`) with live pixel badge, floating toolbar (reselect, red-box annotation + undo, save, copy, insert), double-click/Enter confirm, and right-click/Esc cancel.
+            - **Unified 1:1 Region Snipping & Annotation Suite (macOS / Windows / Linux)**: WeChat/Snipaste-style full-screen capture (`Cmd/Ctrl+Shift+X`, zero-delay without hiding SnapNote by default, plus a dedicated Hide-Window region capture option), auto-switching to Red Box after selection, with line, arrow, freehand pen, inline CJK/English text annotations, 4-color palette, undo (`Cmd/Ctrl+Z`), double-click/Enter save, and right-click/Esc cancel.
             - **Pure-Go PDF & Word (`.docx`) Export**: One-click export from the toolbar/menu with full CJK/Chinese typography, tables, code blocks, and embedded local images.
 
             ### Downloads

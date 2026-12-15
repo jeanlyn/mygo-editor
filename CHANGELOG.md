@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.3
+
+### Highlights
+- **Enhanced 1:1 Screenshot Annotation Suite**: Added straight line, arrow, freehand pen drawing, inline CJK/English text input, 4-color swatch picker (Red / Amber / Blue / Green), and unified Undo (`Cmd/Ctrl+Z`) directly on the 1:1 snipping overlay.
+- **Faster Snipping Ergonomics**:
+  - Region capture (`Cmd/Ctrl+Shift+X`) no longer hides SnapNote by default for zero-delay snipping; added a dedicated **Hide Window & Region Capture** menu/palette action when capturing behind SnapNote.
+  - Active annotation tool automatically defaults to **Red Box** immediately after dragging a selection region.
+  - Double-clicking inside the selection saves and inserts directly across all non-text drawing tools.
+
 ## 0.2.2
 
 ### Highlights
