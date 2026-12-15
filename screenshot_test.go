@@ -125,3 +125,89 @@ func TestScreenshotStudioCropAndInsertFlow(t *testing.T) {
 		t.Fatalf("static effects detected: %v", se)
 	}
 }
+
+func TestFullScreenSnipOverlayWeChatFlow(t *testing.T) {
+	pngBytes := makeSamplePNG(t, 800, 400)
+	sess, err := newScreenshotSession(pngBytes, CaptureRegion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var inserted []byte
+	canceled := false
+	tt := ui.NewTester(func() {
+		snipOverlayView(sess, snipOverlayCallbacks{
+			OnInsert: func(b []byte) { inserted = b },
+			OnCancel: func() { canceled = true },
+		})
+	}, 800, 400)
+	tt.Frame()
+
+	// Hint pill shows before selection; floating toolbar is hidden.
+	if !tt.HasText("拖拽框选截图区域") {
+		t.Fatalf("expected onboarding hint before drag, texts: %v", tt.Texts())
+	}
+	if tt.HasText("完成") {
+		t.Fatal("toolbar should not show before dragging a selection")
+	}
+
+	// Drag a 400x200 selection directly over the 800x400 desktop canvas.
+	tt.Drag(ui.Point{X: 200, Y: 100}, ui.Point{X: 600, Y: 300})
+	tt.Frame()
+
+	if !tt.HasText("400 × 200") || !tt.HasText("完成") || !tt.HasText("红框") {
+		t.Fatalf("expected pixel badge and floating WeChat-style toolbar after drag, texts: %v", tt.Texts())
+	}
+
+	// Switch to red box annotation mode, draw one, then undo.
+	if err := tt.Click("红框"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Drag(ui.Point{X: 240, Y: 140}, ui.Point{X: 380, Y: 220})
+	tt.Frame()
+	if len(sess.Boxes) != 1 {
+		t.Fatalf("expected 1 red annotation box, got %d", len(sess.Boxes))
+	}
+	if err := tt.Click("撤销红框"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if len(sess.Boxes) != 0 {
+		t.Fatalf("expected 0 boxes after undo, got %d", len(sess.Boxes))
+	}
+
+	// Confirm insert -> cropped PNG should be 400x200.
+	if err := tt.Click("完成"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if len(inserted) == 0 {
+		t.Fatal("expected OnInsert callback with cropped PNG bytes")
+	}
+	decoded, err := png.Decode(bytes.NewReader(inserted))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if decoded.Bounds().Dx() != 400 || decoded.Bounds().Dy() != 200 {
+		t.Fatalf("cropped PNG size = %dx%d, want 400x200", decoded.Bounds().Dx(), decoded.Bounds().Dy())
+	}
+
+	// Right-click once clears selection; right-click again cancels overlay.
+	tt.RightClickAt(ui.Point{X: 50, Y: 50})
+	tt.Frame()
+	if canceled || sess.Crop != nil {
+		t.Fatalf("first right-click should clear selection without canceling (canceled=%v crop=%v)", canceled, sess.Crop)
+	}
+	tt.RightClickAt(ui.Point{X: 50, Y: 50})
+	tt.Frame()
+	if !canceled {
+		t.Fatal("second right-click should cancel overlay")
+	}
+
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Fatalf("untracked signal reads: %v", u)
+	}
+	if se := tt.StaticEffects(); len(se) > 0 {
+		t.Fatalf("static effects detected: %v", se)
+	}
+}

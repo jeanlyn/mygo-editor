@@ -181,13 +181,15 @@ func newScreenshotSession(pngData []byte, mode CaptureMode) (*screenshotSession,
 	}, nil
 }
 
-// startScreenshot triggers a platform screen capture off the GUI thread and
-// opens the built-in Crop & Annotate Studio with the captured image.
+// startScreenshot triggers a platform screen capture off the GUI thread.
+// On Windows region capture, opens a native 1:1 full-screen WeChat/Snipaste-style
+// overlay directly over the frozen desktop; otherwise opens the Crop & Annotate Studio.
 func (e *editorWindow) startScreenshot(mode CaptureMode) {
 	if e.busy {
 		return
 	}
 	hideWin := shouldHideWindowForCapture(mode)
+	useOverlay := useFullScreenSnipOverlay(mode)
 	if mode == CaptureDelayed {
 		e.notify("3 秒后自动截屏，请切换到目标界面…")
 	}
@@ -196,21 +198,37 @@ func (e *editorWindow) startScreenshot(mode CaptureMode) {
 		if mode == CaptureDelayed {
 			time.Sleep(3 * time.Second)
 		}
-		if hideWin && e.win != nil {
-			mygo.RunOnMain(func() { e.win.Hide() })
-			time.Sleep(320 * time.Millisecond)
-		}
 
-		pngBytes, err := captureScreenPlatform(mode)
-
-		if hideWin && e.win != nil {
+		var targetDisp *mygo.Display
+		if e.win != nil {
 			mygo.RunOnMain(func() {
-				e.win.Show()
-				e.win.Focus()
+				pt := mygo.Screen.CursorScreenPoint()
+				d := mygo.Screen.DisplayNearestPoint(pt)
+				if d.Bounds.Width <= 0 || d.Bounds.Height <= 0 {
+					d = mygo.Screen.PrimaryDisplay()
+				}
+				if d.Bounds.Width > 0 && d.Bounds.Height > 0 {
+					cp := d
+					targetDisp = &cp
+				}
+				if hideWin {
+					e.win.Hide()
+				}
 			})
+			if hideWin {
+				time.Sleep(240 * time.Millisecond)
+			}
 		}
+
+		pngBytes, err := captureScreenPlatform(mode, targetDisp)
 
 		if err != nil {
+			if hideWin && e.win != nil {
+				mygo.RunOnMain(func() {
+					e.win.Show()
+					e.win.Focus()
+				})
+			}
 			if errors.Is(err, ErrCaptureCanceled) {
 				e.runOnUI(func() { e.notify("已取消截图") })
 				return
@@ -221,8 +239,28 @@ func (e *editorWindow) startScreenshot(mode CaptureMode) {
 
 		sess, err := newScreenshotSession(pngBytes, mode)
 		if err != nil {
+			if hideWin && e.win != nil {
+				mygo.RunOnMain(func() {
+					e.win.Show()
+					e.win.Focus()
+				})
+			}
 			e.runOnUI(func() { e.report(err) })
 			return
+		}
+
+		if useOverlay && e.win != nil && targetDisp != nil {
+			mygo.RunOnMain(func() {
+				e.openSnipOverlay(sess, *targetDisp)
+			})
+			return
+		}
+
+		if hideWin && e.win != nil {
+			mygo.RunOnMain(func() {
+				e.win.Show()
+				e.win.Focus()
+			})
 		}
 		e.runOnUI(func() {
 			e.openScreenshotStudio(sess)

@@ -2,12 +2,20 @@
 
 package main
 
-import "errors"
+import (
+	"errors"
+
+	"github.com/egoist/mygo"
+)
 
 func shouldHideWindowForCapture(mode CaptureMode) bool {
 	return mode == CaptureFullScreen || mode == CaptureDelayed
 }
 
-func captureScreenPlatform(_ CaptureMode) ([]byte, error) {
+func useFullScreenSnipOverlay(_ CaptureMode) bool {
+	return false
+}
+
+func captureScreenPlatform(_ CaptureMode, _ *mygo.Display) ([]byte, error) {
 	return nil, errors.New("当前操作系统暂不支持内置截屏")
 }

@@ -11,6 +11,8 @@ import (
 	"runtime"
 	"syscall"
 	"unsafe"
+
+	"github.com/egoist/mygo"
 )
 
 var (
@@ -18,6 +20,7 @@ var (
 	winGdi32  = syscall.NewLazyDLL("gdi32.dll")
 
 	procGetSystemMetrics       = winUser32.NewProc("GetSystemMetrics")
+	procGetMonitorInfoW        = winUser32.NewProc("GetMonitorInfoW")
 	procGetDC                  = winUser32.NewProc("GetDC")
 	procReleaseDC              = winUser32.NewProc("ReleaseDC")
 	procCreateCompatibleDC     = winGdi32.NewProc("CreateCompatibleDC")
@@ -44,6 +47,17 @@ const (
 	biRGB             = 0
 )
 
+type winRect struct {
+	Left, Top, Right, Bottom int32
+}
+
+type winMonitorInfo struct {
+	CbSize    uint32
+	RcMonitor winRect
+	RcWork    winRect
+	DwFlags   uint32
+}
+
 type bitmapInfoHeader struct {
 	BiSize          uint32
 	BiWidth         int32
@@ -63,25 +77,43 @@ type bitmapInfo struct {
 	BmiColors [1]uint32
 }
 
-// On Windows, CaptureRegion captures the desktop via GDI and opens the built-in
-// Crop Studio, so hide the editor briefly before capturing in all modes.
+// On Windows, hide the editor briefly before grabbing the desktop in all modes
+// so the editor never obscures what the user wants to capture.
 func shouldHideWindowForCapture(_ CaptureMode) bool {
 	return true
 }
 
-// captureScreenPlatform captures the Windows desktop using pure-Go Win32 GDI
-// (zero CGO, zero external dependencies, works in locked-down environments).
-// Uses CreateDIBSection + BitBlt + GdiFlush (avoiding GetDIBits while a bitmap
-// is selected into a DC), with a properly deselected GetDIBits fallback.
-func captureScreenPlatform(_ CaptureMode) ([]byte, error) {
-	// Pin to one OS thread for Win32 GDI handle affinity and GetLastError accuracy.
+// useFullScreenSnipOverlay returns true for interactive region capture on
+// Windows so users get a native 1:1 full-screen WeChat/Snipaste-style snipper
+// directly over their real desktop instead of a shrunk modal window.
+func useFullScreenSnipOverlay(mode CaptureMode) bool {
+	return mode == CaptureRegion
+}
+
+// captureScreenPlatform captures the target display (or virtual desktop) on
+// Windows using pure-Go Win32 GDI (CreateDIBSection + BitBlt + GdiFlush).
+func captureScreenPlatform(_ CaptureMode, disp *mygo.Display) ([]byte, error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 
-	x := int(int32(getSystemMetric(smXVirtualScreen)))
-	y := int(int32(getSystemMetric(smYVirtualScreen)))
-	w := int(int32(getSystemMetric(smCXVirtualScreen)))
-	h := int(int32(getSystemMetric(smCYVirtualScreen)))
+	var x, y, w, h int
+	if disp != nil && disp.ID != 0 {
+		var mi winMonitorInfo
+		mi.CbSize = uint32(unsafe.Sizeof(mi))
+		ok, _, _ := procGetMonitorInfoW.Call(uintptr(disp.ID), uintptr(unsafe.Pointer(&mi)))
+		if ok != 0 {
+			x = int(mi.RcMonitor.Left)
+			y = int(mi.RcMonitor.Top)
+			w = int(mi.RcMonitor.Right - mi.RcMonitor.Left)
+			h = int(mi.RcMonitor.Bottom - mi.RcMonitor.Top)
+		}
+	}
+	if w <= 0 || h <= 0 {
+		x = int(int32(getSystemMetric(smXVirtualScreen)))
+		y = int(int32(getSystemMetric(smYVirtualScreen)))
+		w = int(int32(getSystemMetric(smCXVirtualScreen)))
+		h = int(int32(getSystemMetric(smCYVirtualScreen)))
+	}
 	if w <= 0 || h <= 0 {
 		x, y = 0, 0
 		w = int(int32(getSystemMetric(smCXScreen)))
@@ -136,7 +168,6 @@ func captureScreenPlatform(_ CaptureMode) ([]byte, error) {
 	}
 
 	// Fallback path: CreateCompatibleBitmap + BitBlt + deselect + GetDIBits.
-	// Win32 requires hbm NOT to be selected into any DC when calling GetDIBits.
 	hbmCompat, _, _ := procCreateCompatibleBitmap.Call(hdcScreen, uintptr(w), uintptr(h))
 	if hbmCompat == 0 {
 		return nil, errors.New("无法创建兼容位图 (CreateCompatibleBitmap)")

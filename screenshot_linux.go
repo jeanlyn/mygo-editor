@@ -9,13 +9,19 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/egoist/mygo"
 )
 
 func shouldHideWindowForCapture(mode CaptureMode) bool {
 	return mode == CaptureFullScreen || mode == CaptureDelayed
 }
 
-func captureScreenPlatform(mode CaptureMode) ([]byte, error) {
+func useFullScreenSnipOverlay(_ CaptureMode) bool {
+	return false
+}
+
+func captureScreenPlatform(mode CaptureMode, _ *mygo.Display) ([]byte, error) {
 	tmpFile, err := os.CreateTemp("", "mygo-shot-*.png")
 	if err != nil {
 		return nil, err
