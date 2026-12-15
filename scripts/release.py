@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
-REPO = os.environ.get('GITHUB_REPO', 'jeanlyn/mygo-editor')
+REPO = os.environ.get('GITHUB_REPO', 'jeanlyn/snapnote')
 TARGETS = {'windows-amd64': '.zip', 'macos-arm64': '.tar.gz', 'macos-amd64': '.tar.gz'}
 
 
