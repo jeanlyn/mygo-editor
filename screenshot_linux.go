@@ -28,7 +28,7 @@ func overlayWindowRect(disp mygo.Display) mygo.Rectangle {
 }
 
 func captureScreenPlatform(mode CaptureMode, disp *mygo.Display) ([]byte, error) {
-	tmpFile, err := os.CreateTemp("", "mygo-shot-*.png")
+	tmpFile, err := os.CreateTemp("", "snapnote-shot-*.png")
 	if err != nil {
 		return nil, err
 	}

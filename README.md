@@ -1,6 +1,6 @@
-# MyGo Editor · 工作区版
+# SnapNote
 
-Go + [egoist/mygo 1.0](https://github.com/egoist/mygo)（`v1.0.0-beta.13`）纯 Go GPU 加速原生桌面代码与笔记编辑器。没有 WebView、Electron、Monaco 或 JavaScript 前端，`CGO_ENABLED=0` 零外部运行时依赖。
+纯 Go GPU 加速原生桌面代码与图文笔记编辑器（基于 [MyGo 1.0](https://github.com/egoist/mygo)，`CGO_ENABLED=0`，无 WebView / Electron / JavaScript 前端）。集代码编辑、Obsidian 风格 Markdown 实时预览、图文内联、三端统一 1:1 截图标注以及 PDF / Word 导出于一体。
 
 ## 运行
 
@@ -15,19 +15,19 @@ CGO_ENABLED=0 go run . ./samples ./samples/hello.go ./samples/config.json
 
 Windows PowerShell：`$env:CGO_ENABLED="0"; go run .`。
 
-本地打包（参考 NebulaDesk，使用 `mygo build` 生成原生 `.app`/`.dmg`/安装包，或 `--bare` 仅编译单文件二进制）：
+本地打包（生成原生 `.app`/`.dmg`/安装包，或 `--bare` 仅编译单文件二进制）：
 
 ```sh
-./scripts/build-local.sh            # 原生桌面应用包
-./scripts/build-local.sh --bare     # 快速单文件二进制
+./scripts/build-local.sh --skip-dmg   # macOS 原生 .app 应用包
+./scripts/build-local.sh --bare       # 快速单文件二进制
 ```
 
 ## 核心功能
 
-- **MyGo 1.0 原生保留式界面**：
+- **极简一体化原生界面**：
   - 一体化无冗余标题栏（`TitleBarHiddenInset`），系统窗口按钮融入顶部工具栏，支持空白处拖拽移动窗口与双击缩放。
   - 支持 **深色（Obsidian Slate）** 与 **浅色（Warm Paper）** 双主题一键切换（`Cmd/Ctrl+Shift+T`）。
-  - 可拖拽调整宽度的项目侧栏（`ui.Split`，双击分割线恢复默认宽度），支持实时文件筛选、隐藏文件开关、全部折叠与**保留展开状态的刷新**。
+  - 可拖拽调整宽度的项目侧栏（双击分割线恢复默认宽度），支持实时文件筛选、隐藏文件开关、全部折叠与**保留展开状态的刷新**。
   - 升级标签栏：支持 `+` 快捷新建标签、同名文件自动区分父目录、悬停路径提示、右键菜单（关闭 / 关闭其他标签 / 复制路径 / 另存为）。
   - 内置 **命令面板**（`Cmd/Ctrl+K` 或 `Cmd/Ctrl+Shift+P`）、字号缩放（`Cmd/Ctrl+=/−/0`）、可点击状态栏（跳转行、LF/CRLF 切换、选中字数统计）、Toast 反馈与文件拖放遮罩。
 - **Obsidian 风格 Markdown 实时预览 & 极简内联图片**：
@@ -38,12 +38,12 @@ Windows PowerShell：`$env:CGO_ENABLED="0"; go run .`。
     2. 工具栏 / 快捷键插入本地图片（`Cmd/Ctrl+Shift+I`）。
     3. 直接将本地图片拖放到编辑器窗口插入。
     4. 点击项目树中的图片文件在 **独立图片查看标签页** 中打开（支持缩放、适应窗口、1:1、复制、裁剪/标注、一键插入当前文档）。
+- **三端统一 1:1 微信 / Snipaste 风格截图与标注**：
+  - 支持 **区域截图**（`Cmd/Ctrl+Shift+X`）、**全屏截图（自动短暂隐藏本窗口）**、**延时 3 秒截图**。
+  - **Windows / macOS / Linux 三端统一体验**：区域截图直接铺开 1:1 无边框置顶全屏暗色蒙层，实时显示选区像素尺寸；松手即在选区下方弹出悬浮工具栏（重选、红框标注与撤销、保存、复制、✓ 完成插入）；支持**双击选区 / `Enter`** 直接完成、**右键**重选或退出。
+  - 零 CGO 实现：Windows 采用纯 Go Win32 GDI `CreateDIBSection` + `BitBlt`（不依赖 PowerShell 或第三方软件，适合受限/内网环境）；macOS 使用系统 `screencapture`；Linux 自动适配 `grim`、`gnome-screenshot`、`xfce4-screenshooter`、`scrot`、`import`。
 - **导出 PDF 与 Word (`.docx`) 文档**：
   - 顶部工具栏「导出」菜单或文件菜单一键导出 `.pdf` / `.docx`，纯 Go 零外部依赖，完整支持中文排版、表格、代码块与**自动内嵌本地图片**，方便发给他人直接查阅。
-- **内置跨平台截图与裁剪标注工具**：
-  - 支持 **区域截图**（`Cmd/Ctrl+Shift+X`）、**全屏截图（自动短暂隐藏本窗口）**、**延时 3 秒截图**。
-  - 零 CGO 实现：macOS 使用系统 `screencapture`；Windows 使用纯 Go Win32 GDI `BitBlt`（不依赖 PowerShell 或第三方截图软件，适合受限/内网环境）；Linux 自动适配 `grim`+`slurp`、`gnome-screenshot`、`xfce4-screenshooter`、`scrot`、`import`。
-  - 截图完成后自动进入内置 **截图工作台**：支持鼠标拖拽 **裁剪区域**、绘制 **红框标注**（支持撤销），一键 **插入到文档**、**复制到剪贴板** 或 **另存为 PNG**。
 - **代码编辑与保存安全**：
   - 多语言高亮、查找/替换（含正则）、跳转行、撤销重做、缩进、注释、行号、括号补全、折叠、多光标、自动换行。
   - 保留 UTF-8 BOM 与 LF/CRLF；同目录临时文件原子替换、保存前指纹冲突检测、关闭/退出逐标签保存确认，拒绝非 UTF-8 二进制与特殊设备文件。
@@ -57,7 +57,7 @@ Windows PowerShell：`$env:CGO_ENABLED="0"; go run .`。
 | 打开文件夹 | Cmd/Ctrl+Shift+O |
 | 保存 / 另存为 | Cmd/Ctrl+S / Shift+S |
 | 插入图片 / 粘贴剪贴板图片 | Cmd/Ctrl+Shift+I / Shift+V |
-| 区域截图 | Cmd/Ctrl+Shift+X |
+| 区域截图（1:1 全屏蒙层） | Cmd/Ctrl+Shift+X |
 | 关闭标签 | Cmd/Ctrl+W |
 | 切换标签 | Ctrl+Tab / Ctrl+Shift+Tab |
 | 显示/隐藏项目树 | Cmd/Ctrl+B |
@@ -79,26 +79,25 @@ python3 -m unittest discover -s scripts -p "test_*.py" -v
 
 依赖通过 `go.mod`/`go.sum` 锁定为 `github.com/egoist/mygo v1.0.0-beta.13`。第三方组件通知见 `THIRD_PARTY_NOTICES.md`。
 
-## 发版流程（参考 NebulaDesk）
+## 发版流程
 
-仓库配置了两套 GitHub Actions 工作流：
+仓库配置了自动构建与发布工作流：
 
 1. **`.github/workflows/ci.yml`**：推送 `main` 或 PR 时自动运行 `go vet`、`go test`、脚本测试以及 5 平台交叉编译验证（macOS ARM64/Intel、Windows x64、Linux x64/ARM64）。
-2. **`.github/workflows/release.yml`**：推送 `v*` 标签或手动 `workflow_dispatch` 时，先执行完整测试，再使用 `mygo build` 构建 5 平台原生安装包（`.dmg`/`.app.zip`、Windows `.exe`/`.zip`、Linux `.tar.gz`/`.deb`），生成统一 `SHA256SUMS.txt` 并自动发布 GitHub Release。
+2. **`.github/workflows/release.yml`**：推送 `v*` 标签或手动 `workflow_dispatch` 时，先执行完整测试，再构建 5 平台原生安装包（macOS `.dmg`/`.app.zip`、Windows NSIS 免管理员安装包 `.exe` 与绿色单文件 `.exe`、Linux `.tar.gz`/`.deb`/`.rpm`），生成统一 `SHA256SUMS.txt` 并自动发布 GitHub Release。
 
-推荐使用一键发版准备脚本：
+一键发版准备脚本：
 
 ```sh
 # 1. 在 CHANGELOG.md 中补充 ## X.Y.Z 更新说明并提交
 # 2. 本地预演检查（跑测试、vet、5 平台交叉编译，不修改 git 状态）：
-./scripts/release.sh v0.2.0 --dry-run
+./scripts/release.sh v0.2.2 --dry-run
 
 # 3. 正式同步 mygo.json 版本并打 annotated tag：
-./scripts/release.sh v0.2.0
+./scripts/release.sh v0.2.2
 
 # 4. 推送触发 GitHub Actions 自动构建并发布 Release（或直接加 --push）：
-git push origin main v0.2.0
+git push origin main v0.2.2
 ```
 
-> 仍保留旧版 `scripts/release.py` 与 `.github/workflows/build.yml` 以便手动按 Actions run ID 校验发布。
-> macOS 如遇未公证提示，将 `MyGo Editor.app` 拖入 `/Applications` 后执行 `xattr -cr "/Applications/MyGo Editor.app"`，或在「系统设置 → 隐私与安全性」中选择「仍要打开」。
+> macOS 如遇未公证提示，将 `SnapNote.app` 拖入 `/Applications` 后执行 `xattr -cr /Applications/SnapNote.app`，或在「系统设置 → 隐私与安全性」中选择「仍要打开」。

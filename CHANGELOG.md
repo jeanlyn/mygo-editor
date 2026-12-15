@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.2
+
+### Highlights
+- **Rebranded to SnapNote**: Renamed the application, Go module (`github.com/jeanlyn/snapnote`), bundle identifier (`io.github.jeanlyn.snapnote`), app icon (`resources/icon.png`), build/release scripts, and documentation from MyGo Editor to **SnapNote**.
+- **Unified 1:1 WeChat/Snipaste-Style Region Snipping (macOS / Windows / Linux)**: All three desktop platforms now share the native 1:1 full-screen overlay snipper (`Cmd/Ctrl+Shift+X`) with crosshair drag selection, live pixel size badge, floating action toolbar (reselect, red-box annotation + undo, save, copy, insert), double-click/Enter confirm, and two-step right-click/Esc cancel.
+
 ## 0.2.1
 
 ### Bug Fixes

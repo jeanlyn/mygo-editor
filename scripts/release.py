@@ -3,13 +3,14 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
-REPO = 'jeanlyn/mygo-editor'
+REPO = os.environ.get('GITHUB_REPO', 'jeanlyn/mygo-editor')
 TARGETS = {'windows-amd64': '.zip', 'macos-arm64': '.tar.gz', 'macos-amd64': '.tar.gz'}
 
 
@@ -33,8 +34,8 @@ def validate_run(data, sha):
 def collect_assets(directory):
     assets, lines = [], []
     for target, ext in TARGETS.items():
-        folder = directory / f'mygo-editor-{target}'
-        name = f'mygo-editor-{target}{ext}'
+        folder = directory / f'snapnote-{target}'
+        name = f'snapnote-{target}{ext}'
         archive = folder / name
         expected = (folder / 'SHA256SUMS.txt').read_text().strip().split()
         if len(expected) != 2 or expected[1] != name or not re.fullmatch(r'[0-9a-f]{64}', expected[0]):
@@ -75,7 +76,7 @@ def main():
     jobs = api(f'repos/{REPO}/actions/runs/{args.run_id}/jobs?per_page=100')['jobs']
     if {j['name'] for j in jobs} != set(TARGETS) or any(j['conclusion'] != 'success' for j in jobs):
         raise SystemExit('All three platform jobs must succeed')
-    with tempfile.TemporaryDirectory(prefix='mygo-release-') as temp:
+    with tempfile.TemporaryDirectory(prefix='snapnote-release-') as temp:
         directory = Path(temp)
         run('gh', 'run', 'download', str(args.run_id), '--repo', REPO, '--dir', temp)
         assets = collect_assets(directory)
@@ -87,7 +88,7 @@ def main():
         # Create the exact tag atomically; never reuse a concurrent tag.
         run('gh', 'api', f'repos/{REPO}/git/refs', '-f', f'ref=refs/tags/{args.version}', '-f', f'sha={sha}')
         command = ['gh', 'release', 'create', args.version, '--repo', REPO, '--verify-tag', '--target', sha,
-                   '--title', f'MyGo Editor {args.version}', '--notes-file', str(notes), '--draft']
+                   '--title', f'SnapNote {args.version}', '--notes-file', str(notes), '--draft']
         if not args.stable:
             command += ['--prerelease']
         command += [str(p) for p in assets]

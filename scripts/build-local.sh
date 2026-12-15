@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Local desktop build helper for MyGo Editor (native MyGo bundle or bare binary).
+# Local desktop build helper for SnapNote (native bundle or bare binary).
 #
 # Usage:
 #   ./scripts/build-local.sh                    # build native package for current OS/arch via mygo CLI
@@ -20,10 +20,10 @@ for arg in "$@"; do
   case "$arg" in
     --bare)
       mkdir -p build
-      OUT="build/mygo-editor"
+      OUT="build/snapnote"
       LDFLAGS="-s -w"
       if [[ "$(go env GOOS)" = "windows" ]]; then
-        OUT="build/mygo-editor.exe"
+        OUT="build/snapnote.exe"
         LDFLAGS="-H=windowsgui -s -w"
       fi
       echo "==> Building bare binary to ${OUT}"
@@ -49,7 +49,7 @@ if [ ! -f resources/icon.png ]; then
 fi
 
 PLATFORM="${PLATFORM:-$(go env GOOS)/$(go env GOARCH)}"
-echo "==> Packaging MyGo Editor for ${PLATFORM} using mygo@${MYGO_VERSION}"
+echo "==> Packaging SnapNote for ${PLATFORM} using mygo@${MYGO_VERSION}"
 CGO_ENABLED=0 GOFLAGS="-tags=mygo_noinspector" \
   go run "github.com/egoist/mygo/cmd/mygo@${MYGO_VERSION}" build -platform "$PLATFORM" "${EXTRA_FLAGS[@]}"
 

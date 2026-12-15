@@ -115,9 +115,9 @@ func (e *editorWindow) syncWindowTitle() {
 		return
 	}
 	tab := e.model.Active()
-	title := "MyGo Editor"
+	title := "SnapNote"
 	if tab != nil {
-		title = e.model.DisambiguatedName(tab) + " — MyGo Editor"
+		title = e.model.DisambiguatedName(tab) + " — SnapNote"
 		if tab.Dirty() {
 			title = "● " + title
 		}
@@ -764,7 +764,7 @@ func (e *editorWindow) cycleTab(delta int) {
 }
 
 func main() {
-	mygo.App.SetName("MyGo Editor")
+	mygo.App.SetName("SnapNote")
 	mygo.Theme.SetSource(mygo.ThemeDark)
 	mygo.App.WhenReady(func() {
 		e := &editorWindow{model: &workspace{}, sidebar: true}
@@ -773,7 +773,7 @@ func main() {
 		nt := e.model.NewTab()
 		e.configureTabEditor(nt)
 		e.win = mygo.NewWindow(mygo.WindowOptions{
-			Title:           "MyGo Editor",
+			Title:           "SnapNote",
 			Width:           1280,
 			Height:          840,
 			MinWidth:        760,

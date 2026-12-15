@@ -52,15 +52,15 @@ jobs:
         run: |
           mkdir -p build
           if [ "$GOOS" = windows ]; then
-            go build -buildvcs=false -trimpath -tags mygo_noinspector -ldflags '-s -w -H windowsgui' -o build/mygo-editor.exe .
+            go build -buildvcs=false -trimpath -tags mygo_noinspector -ldflags '-s -w -H windowsgui' -o build/snapnote.exe .
           else
-            go build -buildvcs=false -trimpath -tags mygo_noinspector -ldflags '-s -w' -o build/mygo-editor .
+            go build -buildvcs=false -trimpath -tags mygo_noinspector -ldflags '-s -w' -o build/snapnote .
           fi
       - name: Package download
         run: python scripts/package.py ${{ matrix.target }}
       - uses: actions/upload-artifact@v4
         with:
-          name: mygo-editor-${{ matrix.target }}
+          name: snapnote-${{ matrix.target }}
           path: dist/*
           if-no-files-found: error
           retention-days: 30

@@ -35,7 +35,7 @@ func TestExportDOCXAndPDFWithChineseAndImages(t *testing.T) {
 		"",
 		"| 模块 | 负责人 | 状态 |",
 		"| --- | --- | --- |",
-		"| 编辑器 | MyGo | 已完成 |",
+		"| 编辑器 | SnapNote | 已完成 |",
 		"",
 		"```go",
 		"package main",

@@ -9,4 +9,4 @@ The bundled application uses the following third-party components. Their origina
 - golang.org/x/image v0.46.0, x/text v0.43.0, x/net v0.59.0, x/sys v0.50.0: BSD-3-Clause.
 - cloudflare/circl v1.6.2 (MyGo updater dependency): BSD-3-Clause.
 
-This notice does not assign an open-source license to the MyGo Editor application's own source code. A project license has not yet been selected by its owner. See each component's original source for additional file-specific notices.
+This notice does not assign an open-source license to the SnapNote application's own source code. A project license has not yet been selected by its owner. See each component's original source for additional file-specific notices.

@@ -16,14 +16,14 @@ class ReleaseTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             for target, ext in TARGETS.items():
-                folder = root / f'mygo-editor-{target}'
+                folder = root / f'snapnote-{target}'
                 folder.mkdir()
-                name = f'mygo-editor-{target}{ext}'
+                name = f'snapnote-{target}{ext}'
                 (folder / name).write_bytes(b'fixture')
                 (folder / 'SHA256SUMS.txt').write_text(hashlib.sha256(b'fixture').hexdigest() + '  ' + name + '\n')
             self.assertEqual(len(collect_assets(root)), 4)
             self.assertEqual(len((root / 'SHA256SUMS.txt').read_text().splitlines()), 3)
-            archive = root / 'mygo-editor-windows-amd64' / 'mygo-editor-windows-amd64.zip'
+            archive = root / 'snapnote-windows-amd64' / 'snapnote-windows-amd64.zip'
             archive.write_bytes(b'tampered')
             with self.assertRaises(ValueError): collect_assets(root)
             archive.unlink()
@@ -49,8 +49,8 @@ class PublicationTests(unittest.TestCase):
             if args[:3] == ('gh','run','download'):
                 folder = Path(args[-1])
                 for target, ext in TARGETS.items():
-                    d=folder/f'mygo-editor-{target}'; d.mkdir()
-                    name=f'mygo-editor-{target}{ext}'; (d/name).write_bytes(b'fixture')
+                    d=folder/f'snapnote-{target}'; d.mkdir()
+                    name=f'snapnote-{target}{ext}'; (d/name).write_bytes(b'fixture')
                     (d/'SHA256SUMS.txt').write_text(hashlib.sha256(b'fixture').hexdigest()+'  '+name)
                 return ''
             if args[:3] == ('gh','release','create'):

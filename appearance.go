@@ -382,7 +382,7 @@ func (e *editorWindow) topBarView() {
 				s.Background(s.Palette.Accent),
 				s.Align(s.Center), s.Justify(s.Center),
 			).Children(func() {
-				ui.Text("M").Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(s.Palette.AccentText))
+				ui.Text("S").Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(s.Palette.AccentText))
 			})
 		})
 

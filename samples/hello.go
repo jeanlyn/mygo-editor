@@ -10,7 +10,7 @@ type Project struct {
 
 func main() {
 	project := Project{
-		Name:  "MyGo Editor",
+		Name:  "SnapNote",
 		Files: []string{"hello.go", "config.json"},
 	}
 

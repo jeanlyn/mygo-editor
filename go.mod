@@ -1,4 +1,4 @@
-module example.com/mygo-editor
+module github.com/jeanlyn/snapnote
 
 go 1.27.3
 

@@ -157,7 +157,7 @@ jobs:
                   except Exception:
                       commits = ""
                   if not commits:
-                      commits = f"- MyGo Editor v{ver} release."
+                      commits = f"- SnapNote v{ver} release."
                   notes_path = "build/release-notes.md"
                   with open(notes_path, "w", encoding="utf-8") as nf:
                       nf.write(f"## {ver}\n\n{commits}\n")
@@ -214,7 +214,7 @@ jobs:
 
           if [[ "${{ matrix.platform }}" == darwin/* ]] && ! ls release-assets/*.dmg >/dev/null 2>&1; then
             while IFS= read -r -d '' appdir; do
-              zipname="MyGo-Editor-${VER_TAG}-${ARCH_TAG}.app.zip"
+              zipname="SnapNote-${VER_TAG}-${ARCH_TAG}.app.zip"
               (cd "$(dirname "$appdir")" && ditto -c -k --sequesterRsrc --keepParent "$(basename "$appdir")" "${GITHUB_WORKSPACE}/release-assets/${zipname}")
             done < <(find build -maxdepth 4 -type d -name '*.app' -print0)
           fi
@@ -227,7 +227,7 @@ jobs:
               ext=".exe"
               ldflags="-H=windowsgui ${ldflags}"
             fi
-            GOOS="$goos" GOARCH="$goarch" go build -buildvcs=false -trimpath -ldflags="$ldflags" -o "release-assets/MyGo-Editor-${VER_TAG}-${ARCH_TAG}${ext}" .
+            GOOS="$goos" GOARCH="$goarch" go build -buildvcs=false -trimpath -ldflags="$ldflags" -o "release-assets/SnapNote-${VER_TAG}-${ARCH_TAG}${ext}" .
           fi
 
           ls -lh release-assets/
@@ -262,28 +262,28 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event.inputs.tag || github.ref_name }}
-          name: MyGo Editor ${{ github.event.inputs.tag || github.ref_name }}
+          name: SnapNote ${{ github.event.inputs.tag || github.ref_name }}
           generate_release_notes: true
           files: all-assets/*
           body: |
-            ## MyGo Editor ${{ github.event.inputs.tag || github.ref_name }}
+            ## SnapNote ${{ github.event.inputs.tag || github.ref_name }}
 
-            Pure-Go, GPU-accelerated native desktop code & note editor powered by [MyGo 1.0](https://mygo.run/) (`CGO_ENABLED=0`, zero Electron / zero WebView).
+            Pure-Go, GPU-accelerated native desktop code & note editor (`CGO_ENABLED=0`, zero Electron / zero WebView).
 
             ### Highlights
-            - **MyGo 1.0 Unified Native UI**: Hidden inset title bar integrated directly into the toolbar, Obsidian-slate Dark & Warm Paper Light themes (`Cmd/Ctrl+Shift+T`), resizable sidebar (`ui.Split`), live tree filter, command palette (`Cmd/Ctrl+K`), font zoom, clickable status bar pills, and toast feedback.
+            - **Unified Native UI**: Hidden inset title bar integrated directly into the toolbar, Obsidian-slate Dark & Warm Paper Light themes (`Cmd/Ctrl+Shift+T`), resizable sidebar, live tree filter, command palette (`Cmd/Ctrl+K`), font zoom, clickable status bar pills, and toast feedback.
             - **Obsidian-Style Markdown Live Preview & Clean Inline Images**: Live Preview (`Cmd/Ctrl+E`) with scaled headings, clickable task checkboxes, rendered tables, IME-safe editing, and distraction-free inline images (raw `![alt](path)` and info bar stay hidden until clicked; paste via `Cmd/Ctrl+V`, insert via `Cmd/Ctrl+Shift+I`, drag-and-drop, or view in dedicated Image tabs).
+            - **Unified 1:1 Region Snipping Overlay (macOS / Windows / Linux)**: WeChat/Snipaste-style full-screen capture (`Cmd/Ctrl+Shift+X`) with live pixel badge, floating toolbar (reselect, red-box annotation + undo, save, copy, insert), double-click/Enter confirm, and right-click/Esc cancel.
             - **Pure-Go PDF & Word (`.docx`) Export**: One-click export from the toolbar/menu with full CJK/Chinese typography, tables, code blocks, and embedded local images.
-            - **Built-in Screenshot & Crop/Annotate Studio**: Cross-platform region (`Cmd/Ctrl+Shift+X`), full-screen, and 3-second delayed capture (pure-Go Win32 GDI on Windows, native `screencapture` on macOS, standard desktop capture tools on Linux) with built-in crop & red highlight box annotations.
 
             ### Downloads
             - **macOS (Apple Silicon / Intel)**: `.dmg` / `.app.zip`
-            - **Windows (x64)**: `.exe` / `.zip`
-            - **Linux (x64 / ARM64)**: `.tar.gz` / `.deb`
+            - **Windows (x64)**: `.exe` installer (per-user, no admin required) & portable `.exe`
+            - **Linux (x64 / ARM64)**: `.tar.gz` / `.deb` / `.rpm`
 
             ### macOS Gatekeeper Note
-            If macOS shows *"Apple could not verify 'MyGo Editor' is free of malware"*, drag `MyGo Editor.app` to `/Applications` and run:
+            If macOS shows *"Apple could not verify 'SnapNote' is free of malware"*, drag `SnapNote.app` to `/Applications` and run:
             ```bash
-            xattr -cr "/Applications/MyGo Editor.app"
+            xattr -cr /Applications/SnapNote.app
             ```
             Or open **System Settings → Privacy & Security** (**系统设置 → 隐私与安全性**) and click **Open Anyway** (**仍要打开**).

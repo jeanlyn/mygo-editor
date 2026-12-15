@@ -1,5 +1,5 @@
 {
-  "name": "MyGo Editor",
+  "name": "SnapNote",
   "features": ["project tree", "tabs", "syntax highlighting"],
   "localOnly": true
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# NebulaDesk-style tag-driven release preparation script for MyGo Editor.
+# Tag-driven release preparation script for SnapNote.
 # Validates tests/vet/changelog, syncs version into mygo.json, creates an
 # annotated tag vX.Y.Z, and optionally pushes main + tag to trigger
 # .github/workflows/release.yml across macOS, Windows, and Linux.
@@ -75,7 +75,7 @@ echo "==> Running release script unit tests"
 python3 -m unittest discover -s scripts -p "test_*.py" -v
 
 echo "==> Verifying 5-platform cross-compilation"
-TMP_BUILD="$(mktemp -d "${TMPDIR:-/tmp}/mygo-release-check.XXXXXX")"
+TMP_BUILD="$(mktemp -d "${TMPDIR:-/tmp}/snapnote-release-check.XXXXXX")"
 trap 'rm -rf "$TMP_BUILD"' EXIT
 CGO_ENABLED=0 GOOS=darwin  GOARCH=arm64 go build -tags mygo_noinspector -ldflags="-s -w" -o "$TMP_BUILD/darwin-arm64" .
 CGO_ENABLED=0 GOOS=darwin  GOARCH=amd64 go build -tags mygo_noinspector -ldflags="-s -w" -o "$TMP_BUILD/darwin-amd64" .

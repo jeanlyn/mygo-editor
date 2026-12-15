@@ -146,7 +146,7 @@ func scratchImageDir() string {
 	if err != nil || base == "" {
 		base = os.TempDir()
 	}
-	return filepath.Join(base, "mygo-editor", "images")
+	return filepath.Join(base, "snapnote", "images")
 }
 
 // targetAssetDir chooses the cleanest directory for newly pasted or captured images.

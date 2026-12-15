@@ -351,7 +351,7 @@ func saveFile(req saveRequest) (saveResult, error) {
 	if data.Len() > maxFileSize {
 		return saveResult{}, ErrFileTooLarge
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(p), ".mygo-save-*")
+	tmp, err := os.CreateTemp(filepath.Dir(p), ".snapnote-save-*")
 	if err != nil {
 		return saveResult{}, err
 	}

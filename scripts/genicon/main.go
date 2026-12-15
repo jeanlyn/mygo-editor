@@ -1,6 +1,6 @@
 // Command genicon generates a crisp 1024x1024 RGBA PNG macOS squircle icon
-// for MyGo Editor packaging. Supports an optional -in <source.png/jpg> image
-// or renders the built-in obsidian-slate + cobalt-accent vector icon.
+// for SnapNote packaging. Supports an optional -in <source.png/jpg> image
+// or renders the built-in obsidian-slate + viewfinder & note-card icon.
 // Usage: go run ./scripts/genicon -out resources/icon.png
 package main
 
@@ -73,22 +73,21 @@ func renderDefaultIcon(dst *image.NRGBA, size int) {
 				continue
 			}
 
-			// Obsidian-slate diagonal gradient with subtle top-left cobalt glow.
+			// Obsidian-slate diagonal gradient with subtle top-right cobalt glow.
 			u := (fx - pad) / inner
 			v := (fy - pad) / inner
 			t := clamp(0.45*u+0.55*v, 0, 1)
-			r := lerp(30, 18, t)
-			g := lerp(36, 22, t)
+			r := lerp(29, 17, t)
+			g := lerp(35, 21, t)
 			b := lerp(46, 30, t)
 
-			// Soft cobalt radial glow in upper-right quadrant.
-			gd := math.Hypot(u-0.72, v-0.28)
-			glow := math.Exp(-gd * gd * 6.0)
-			r += glow * 26
-			g += glow * 52
-			b += glow * 96
+			gd := math.Hypot(u-0.70, v-0.28)
+			glow := math.Exp(-gd * gd * 5.5)
+			r += glow * 28
+			g += glow * 58
+			b += glow * 108
 
-			// Inner subtle bevel rim near squircle edge.
+			// Subtle bevel rim near squircle edge.
 			rimDist := squircleDist(fx, fy, cx, cy, half)
 			if rimDist > 0.94 && rimDist < 1.0 {
 				rim := 1.0 - math.Abs(rimDist-0.97)/0.03
@@ -97,34 +96,42 @@ func renderDefaultIcon(dst *image.NRGBA, size int) {
 				b += rim * 64
 			}
 
-			// Crisp stylized "< / >" code glyph + corner document card accent.
-			dLeft := math.Min(
-				segDist(u, v, 0.36, 0.34, 0.21, 0.50),
-				segDist(u, v, 0.21, 0.50, 0.36, 0.66),
+			// Four viewfinder crop corners representing "Snap".
+			const (
+				c0 = 0.21
+				c1 = 0.79
+				cl = 0.13
 			)
-			dRight := math.Min(
-				segDist(u, v, 0.64, 0.34, 0.79, 0.50),
-				segDist(u, v, 0.79, 0.50, 0.64, 0.66),
+			dCorners := math.Min(
+				math.Min(
+					math.Min(segDist(u, v, c0, c0, c0+cl, c0), segDist(u, v, c0, c0, c0, c0+cl)),
+					math.Min(segDist(u, v, c1, c0, c1-cl, c0), segDist(u, v, c1, c0, c1, c0+cl)),
+				),
+				math.Min(
+					math.Min(segDist(u, v, c0, c1, c0+cl, c1), segDist(u, v, c0, c1, c0, c1-cl)),
+					math.Min(segDist(u, v, c1, c1, c1-cl, c1), segDist(u, v, c1, c1, c1, c1-cl)),
+				),
 			)
-			dSlash := segDist(u, v, 0.55, 0.29, 0.45, 0.71)
-
-			// Smooth anti-aliased strokes.
-			bracketCov := smoothCoverage(math.Min(dLeft, dRight), 0.034, 0.004)
-			slashCov := smoothCoverage(dSlash, 0.030, 0.004)
-
-			if bracketCov > 0 {
-				r = lerp(r, 232, bracketCov)
-				g = lerp(g, 238, bracketCov)
-				b = lerp(b, 248, bracketCov)
-			}
-			if slashCov > 0 {
-				r = lerp(r, 106, slashCov)
-				g = lerp(g, 169, slashCov)
-				b = lerp(b, 255, slashCov)
+			cornerCov := smoothCoverage(dCorners, 0.025, 0.004)
+			if cornerCov > 0 {
+				r = lerp(r, 106, cornerCov)
+				g = lerp(g, 169, cornerCov)
+				b = lerp(b, 255, cornerCov)
 			}
 
-			// Subtle emerald status dot at bottom-right of glyph.
-			dotDist := math.Hypot(u-0.74, v-0.74)
+			// Three clean note lines inside the viewfinder representing "Note".
+			dLine1 := segDist(u, v, 0.34, 0.39, 0.66, 0.39)
+			dLine2 := segDist(u, v, 0.34, 0.51, 0.62, 0.51)
+			dLine3 := segDist(u, v, 0.34, 0.63, 0.52, 0.63)
+			lineCov := smoothCoverage(math.Min(dLine1, math.Min(dLine2, dLine3)), 0.026, 0.004)
+			if lineCov > 0 {
+				r = lerp(r, 236, lineCov)
+				g = lerp(g, 241, lineCov)
+				b = lerp(b, 249, lineCov)
+			}
+
+			// Emerald accent shutter dot at bottom-right of note lines.
+			dotDist := math.Hypot(u-0.63, v-0.63)
 			dotCov := smoothCoverage(dotDist, 0.044, 0.004)
 			if dotCov > 0 {
 				r = lerp(r, 115, dotCov)

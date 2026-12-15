@@ -10,12 +10,12 @@ target = sys.argv[1]
 if target not in ('windows-amd64', 'macos-arm64', 'macos-amd64'):
     raise SystemExit('Unsupported target')
 windows = target.startswith('windows-')
-binary = root / 'build' / ('mygo-editor.exe' if windows else 'mygo-editor')
+binary = root / 'build' / ('snapnote.exe' if windows else 'snapnote')
 if not binary.is_file():
     raise SystemExit(f'Missing binary: {binary}')
 dist = root / 'dist'
 dist.mkdir(exist_ok=True)
-name = f'mygo-editor-{target}'
+name = f'snapnote-{target}'
 files = [binary, root / 'README.md', root / 'VALIDATION.md', root / 'THIRD_PARTY_NOTICES.md']
 files += sorted((root / 'licenses').glob('*.txt'))
 if windows:
