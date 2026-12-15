@@ -34,6 +34,9 @@ type editorWindow struct {
 	inlineImages   *ui.Signal[bool]
 	livePreview    *ui.Signal[bool]
 	selectedImgKey *ui.Signal[string]
+	selectedImgTab uint64
+	selectedImgLn  int
+	selectedImgSrc string
 	treeFilter     *ui.Signal[string]
 	showHidden     *ui.Signal[bool]
 	busySig        *ui.Signal[bool]
@@ -313,8 +316,12 @@ func (e *editorWindow) configureTabEditor(t *editorTab) {
 	t.Code.ReadOnly = e.busy
 	t.Code.OnInput = func(ev editor.InputEvent) bool {
 		if e.signalsReady && e.selectedImgKey.Peek() != "" {
+			if ev.Kind == editor.InputKeyDown && (ev.Key == ui.KeyBackspace || ev.Key == ui.KeyDelete) && e.selectedImgTab == t.ID {
+				e.deleteInlineImage(t, e.selectedImgLn, e.selectedImgSrc)
+				return true
+			}
 			if ev.Kind == editor.InputPointerDown || ev.Kind == editor.InputText || (ev.Kind == editor.InputKeyDown && ev.Key == ui.KeyEscape) {
-				e.selectedImgKey.Set("")
+				e.clearSelectedImage()
 				if ev.Kind == editor.InputKeyDown && ev.Key == ui.KeyEscape {
 					return true
 				}
@@ -325,6 +332,20 @@ func (e *editorWindow) configureTabEditor(t *editorTab) {
 			return e.tryInterceptImagePaste(t, false)
 		}
 		return false
+	}
+	t.Code.ContextMenu = func(m *ui.Menu) {
+		m.Separator()
+		m.Item("插入图片…").Shortcut(ui.Cmd|ui.Shift, ui.KeyI).OnClick(e.insertImageFilesDialog)
+		m.Item("粘贴剪贴板图片").Shortcut(ui.Cmd|ui.Shift, ui.KeyV).OnClick(e.pasteImageFromClipboard)
+		m.Item("区域截图").Shortcut(ui.Cmd|ui.Shift, ui.KeyX).OnClick(func() { e.startScreenshot(CaptureRegion) })
+		if isMarkdownLiveTab(t) {
+			m.Separator()
+			m.Item("粗体 (**…**)").OnClick(func() { e.wrapMarkdownSelection("**", "粗体文本") })
+			m.Item("斜体 (*…*)").OnClick(func() { e.wrapMarkdownSelection("*", "斜体文本") })
+			m.Item("行内代码 (`…`)").OnClick(func() { e.wrapMarkdownSelection("`", "code") })
+			m.Item("切换待办复选框").OnClick(e.toggleMarkdownTaskLine)
+			m.Item("插入表格").OnClick(e.insertMarkdownTable)
+		}
 	}
 	applyTabLanguage(t)
 }

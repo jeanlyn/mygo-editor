@@ -165,3 +165,71 @@ func TestSaveImageAssetAndOpenImageTab(t *testing.T) {
 		t.Fatalf("static effects detected: %v", se)
 	}
 }
+
+func TestClickImageDeleteAndBackspaceUndo(t *testing.T) {
+	dir := t.TempDir()
+	assets := filepath.Join(dir, "assets")
+	if err := os.MkdirAll(assets, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	imgPath := filepath.Join(assets, "pic.png")
+	if err := os.WriteFile(imgPath, makeSamplePNG(t, 200, 120), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := inlineImgCache.preloadSync(imgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	w := &workspace{}
+	tab := w.NewTab()
+	tab.Path = filepath.Join(dir, "note.md")
+	tab.Name = "note.md"
+	tab.Code.Buffer.Set("# Title\n\n![示例图](assets/pic.png)\n\nAfter image\n")
+	tab.Code.GoTo(editor.Pos{Line: 4})
+
+	e := &editorWindow{model: w, sidebar: false}
+	tt := ui.NewTester(e.view, 1100, 760)
+	tt.Frame()
+
+	// 1. Click image -> click "删除图片" -> removed cleanly, Undo restores it.
+	if err := tt.Click("内联图片: 示例图"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("删除") {
+		t.Fatalf("expected delete button on selected image toolbar, texts: %v", tt.Texts())
+	}
+	if err := tt.Click("删除图片"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if strings.Contains(tab.Code.Buffer.String(), "assets/pic.png") {
+		t.Fatalf("image link still in buffer after delete: %q", tab.Code.Buffer.String())
+	}
+	if !strings.Contains(tab.Code.Buffer.String(), "After image") {
+		t.Fatalf("surrounding text lost after image delete: %q", tab.Code.Buffer.String())
+	}
+
+	// Undo restores the image cleanly.
+	tab.Code.Run(editor.Undo)
+	tab.Code.GoTo(editor.Pos{Line: 4})
+	tt.Frame()
+	if !strings.Contains(tab.Code.Buffer.String(), "assets/pic.png") {
+		t.Fatalf("undo did not restore deleted image: %q", tab.Code.Buffer.String())
+	}
+
+	// 2. Click image -> press Backspace key -> removes selected image directly!
+	if err := tt.Click("内联图片: 示例图"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Key(0, ui.KeyBackspace)
+	tt.Frame()
+	if strings.Contains(tab.Code.Buffer.String(), "assets/pic.png") {
+		t.Fatalf("expected Backspace on selected image to delete it: %q", tab.Code.Buffer.String())
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Fatalf("untracked signal reads: %v", u)
+	}
+}

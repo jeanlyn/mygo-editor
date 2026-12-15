@@ -555,6 +555,7 @@ func (e *editorWindow) makeInlineImageBlock(tab *editorTab, line int, alt, rawSr
 	selKey := imageSelectionKey(tab.ID, line, resolved)
 	imgPath := resolved
 	imgLine := line
+	imgRawSrc := rawSrc
 	blockH := dispH + 14
 
 	return editor.Block{
@@ -578,11 +579,11 @@ func (e *editorWindow) makeInlineImageBlock(tab *editorTab, line int, alt, rawSr
 							return s.BorderColor(s.Palette.Border)
 						}),
 						s.Cursor(s.CursorPointer),
-					).Tooltip("点击显示图片信息与操作").OnClick(func() {
+					).Tooltip("点击显示图片操作（选中后按 Backspace / Delete 可直接删除）").OnClick(func() {
 						if e.selectedImgKey.Peek() == selKey {
-							e.selectedImgKey.Set("")
+							e.clearSelectedImage()
 						} else {
-							e.selectedImgKey.Set(selKey)
+							e.selectInlineImage(selKey, tab.ID, imgLine, imgRawSrc)
 						}
 					}).Children(func() {
 						ui.Image(bmp).Fit(ui.Contain).Style(s.Width(dispW), s.Height(dispH))
@@ -628,7 +629,7 @@ func (e *editorWindow) makeInlineImageBlock(tab *editorTab, line int, alt, rawSr
 							ui.ButtonBase().Label("编辑源码").
 								Style(styleStatusPill).Tooltip("展开 Markdown 源码行进行编辑").
 								OnClick(func() {
-									e.selectedImgKey.Set("")
+									e.clearSelectedImage()
 									if tab.Code != nil {
 										tab.Code.GoTo(editor.Pos{Line: imgLine})
 									}
@@ -641,11 +642,113 @@ func (e *editorWindow) makeInlineImageBlock(tab *editorTab, line int, alt, rawSr
 								Style(styleTinyIconBtn).Tooltip("在独立图片标签页中打开").
 								OnClick(func() { e.openPath(imgPath) }).
 								Children(func() { ui.Icon(iconImage).Style(styleIcon12) })
+
+							ui.Box().Style(s.Width(1), s.Height(12), s.Background(s.Palette.Border))
+
+							ui.ButtonBase().Label("删除图片").KeepFocus().
+								Style(styleStatusPill, s.TextColor(s.Palette.Danger)).
+								Tooltip("从文档中移除此图片（支持 Cmd/Ctrl+Z 撤销）").
+								OnClick(func() { e.deleteInlineImage(tab, imgLine, imgRawSrc) }).
+								Children(func() {
+									ui.Icon(iconTrash).Style(styleIcon12)
+									ui.Text("删除").Style(s.FontSize(11), s.NoWrap(true))
+								})
 						})
 					})
 				})
 			})
 		},
+	}
+}
+
+func (e *editorWindow) selectInlineImage(selKey string, tabID uint64, line int, rawSrc string) {
+	e.initSignals()
+	e.selectedImgTab = tabID
+	e.selectedImgLn = line
+	e.selectedImgSrc = rawSrc
+	e.selectedImgKey.Set(selKey)
+}
+
+func (e *editorWindow) clearSelectedImage() {
+	if !e.signalsReady {
+		return
+	}
+	e.selectedImgTab = 0
+	e.selectedImgLn = -1
+	e.selectedImgSrc = ""
+	e.selectedImgKey.Set("")
+}
+
+// deleteInlineImage removes the clicked/selected image reference cleanly from
+// the document buffer (preserving full Undo support via Cmd/Ctrl+Z).
+func (e *editorWindow) deleteInlineImage(tab *editorTab, line int, rawSrc string) {
+	if e.busy || tab == nil || tab.Kind != tabKindText || tab.Code == nil {
+		return
+	}
+	buf := tab.Code.Buffer
+	if buf == nil || line < 0 || line >= buf.LineCount() {
+		e.clearSelectedImage()
+		return
+	}
+	text := buf.Line(line)
+	lineStart := buf.Offset(editor.Pos{Line: line})
+	e.clearSelectedImage()
+
+	// Standalone image line: remove the entire line cleanly (including its newline).
+	if reMDImageLn.MatchString(text) {
+		end := lineStart + len(text)
+		start := lineStart
+		if line+1 < buf.LineCount() {
+			end = buf.Offset(editor.Pos{Line: line + 1})
+		} else if line > 0 {
+			// Last line with no trailing newline: remove the preceding newline too.
+			start = lineStart - 1
+			if start < 0 {
+				start = 0
+			}
+		}
+		buf.Edit(editor.Edit{Start: start, End: end, Text: ""})
+		tab.Code.GoTo(editor.Pos{Line: min(line, max(0, buf.LineCount()-1))})
+	} else {
+		// Mixed line: remove only the matching Markdown or HTML image token.
+		removed := false
+		for _, m := range reMarkdownImg.FindAllStringSubmatchIndex(text, -1) {
+			src := ""
+			if m[4] >= 0 && m[5] >= 0 {
+				src = strings.TrimSpace(text[m[4]:m[5]])
+			} else if m[6] >= 0 && m[7] >= 0 {
+				src = strings.TrimSpace(text[m[6]:m[7]])
+			}
+			if rawSrc == "" || src == rawSrc {
+				buf.Edit(editor.Edit{Start: lineStart + m[0], End: lineStart + m[1], Text: ""})
+				removed = true
+				break
+			}
+		}
+		if !removed {
+			for _, m := range reHTMLImg.FindAllStringSubmatchIndex(text, -1) {
+				src := ""
+				if m[2] >= 0 && m[3] >= 0 {
+					src = strings.TrimSpace(text[m[2]:m[3]])
+				} else if m[4] >= 0 && m[5] >= 0 {
+					src = strings.TrimSpace(text[m[4]:m[5]])
+				}
+				if rawSrc == "" || src == rawSrc {
+					buf.Edit(editor.Edit{Start: lineStart + m[0], End: lineStart + m[1], Text: ""})
+					break
+				}
+			}
+		}
+	}
+
+	e.bump()
+	if e.uiCtx != nil {
+		e.uiCtx.ToastAction("已删除图片", "撤销", func() {
+			if tab.Code != nil {
+				tab.Code.Run(editor.Undo)
+				e.bump()
+			}
+		})
 	}
 }
 
