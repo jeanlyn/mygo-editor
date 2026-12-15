@@ -2,7 +2,7 @@
   "name": "SnapNote",
   "slug": "snapnote",
   "identifier": "io.github.jeanlyn.snapnote",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "publisher": "SnapNote",
   "copyright": "\u00a9 2026 SnapNote",
   "out": "build",
