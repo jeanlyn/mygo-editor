@@ -1,103 +1,167 @@
-# SnapNote
+<p align="center">
+  <img src="resources/icon.png" alt="SnapNote Icon" width="96" height="96" />
+</p>
 
-纯 Go GPU 加速原生桌面代码与图文笔记编辑器（基于 [MyGo 1.0](https://github.com/egoist/mygo)，`CGO_ENABLED=0`，无 WebView / Electron / JavaScript 前端）。集代码编辑、Obsidian 风格 Markdown 实时预览、图文内联、三端统一 1:1 截图标注以及 PDF / Word 导出于一体。
+<h1 align="center">SnapNote</h1>
 
-## 运行
+<p align="center">
+  <strong>A fast, GPU-accelerated, pure-Go native desktop code &amp; Markdown note editor</strong><br/>
+  Obsidian-style Live Preview · Inline Images · 1:1 Desktop Snipping &amp; Annotation · One-Click PDF / Word Export<br/>
+  Built with <a href="https://mygo.run/">MyGo 1.0</a> (<code>CGO_ENABLED=0</code>, zero Electron, zero WebView, ~14 MB single binary).
+</p>
 
-需要 **Go 1.27.3+**：
+<p align="center">
+  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="https://github.com/jeanlyn/snapnote/releases">Downloads</a> · <a href="CHANGELOG.md">Changelog</a>
+</p>
 
-```sh
-go mod download
-CGO_ENABLED=0 go run .
-# 文件夹、文本文件和图片文件可一并传入：
-CGO_ENABLED=0 go run . ./samples ./samples/hello.go ./samples/config.json
-```
+<p align="center">
+  <a href="https://github.com/jeanlyn/snapnote/releases"><img src="https://img.shields.io/github/v/release/jeanlyn/snapnote?style=flat-square&color=3b82f6" alt="Release" /></a>
+  <a href="https://github.com/jeanlyn/snapnote/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/jeanlyn/snapnote/ci.yml?style=flat-square&label=CI" alt="CI" /></a>
+  <img src="https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-06b6d4?style=flat-square" alt="Platforms" />
+  <img src="https://img.shields.io/badge/Go-CGO__ENABLED%3D0-10b981?style=flat-square" alt="Pure Go" />
+</p>
 
-Windows PowerShell：`$env:CGO_ENABLED="0"; go run .`。
+---
 
-本地打包（生成原生 `.app`/`.dmg`/安装包，或 `--bare` 仅编译单文件二进制）：
+## Preview
 
-```sh
-./scripts/build-local.sh --skip-dmg   # macOS 原生 .app 应用包
-./scripts/build-local.sh --bare       # 快速单文件二进制
-```
+<p align="center">
+  <img src="docs/screenshots/hero-markdown-dark.png" alt="SnapNote Obsidian-style Markdown Live Preview in Dark Theme" width="100%" />
+</p>
 
-## 核心功能
+> Rendered directly on the GPU (Metal on macOS, Direct3D 11 on Windows, OpenGL/CPU on Linux) — instant startup, unified inset title bar, Obsidian-style Live Preview, distraction-free inline images, and native tables.
 
-- **极简一体化原生界面**：
-  - 一体化无冗余标题栏（`TitleBarHiddenInset`），系统窗口按钮融入顶部工具栏，支持空白处拖拽移动窗口与双击缩放。
-  - 支持 **深色（Obsidian Slate）** 与 **浅色（Warm Paper）** 双主题一键切换（`Cmd/Ctrl+Shift+T`）。
-  - 可拖拽调整宽度的项目侧栏（双击分割线恢复默认宽度），支持实时文件筛选、隐藏文件开关、全部折叠与**保留展开状态的刷新**。
-  - 升级标签栏：支持 `+` 快捷新建标签、同名文件自动区分父目录、悬停路径提示、右键菜单（关闭 / 关闭其他标签 / 复制路径 / 另存为）。
-  - 内置 **命令面板**（`Cmd/Ctrl+K` 或 `Cmd/Ctrl+Shift+P`）、字号缩放（`Cmd/Ctrl+=/−/0`）、可点击状态栏（跳转行、LF/CRLF 切换、选中字数统计）、Toast 反馈与文件拖放遮罩。
-- **Obsidian 风格 Markdown 实时预览 & 极简内联图片**：
-  - 支持 **实时预览 / 源码模式** 一键切换（`Cmd/Ctrl+E`）：标题分级字号渲染、非光标行自动隐藏 Markdown 语法符号（兼容中文输入法 `MarkedRange` 局部感知，打拼音不惊动无关行）、可点击切换的 `- [ ]`/`- [x]` 待办复选框、原生表格渲染以及常用 Markdown 快捷格式命令。
-  - **极简点击展开图片**：非光标行自动隐藏原始 `![alt](path)` 源码行，平时仅展示干净圆角图片；点击图片后才展开尺寸信息与快捷操作（Lightbox 放大、复制、裁剪标注、展开源码、新标签打开）。
-  - **4 种放图方式**：
-    1. 剪贴板粘贴图片（`Cmd/Ctrl+V` 自动检测纯图片剪贴板，或 `Cmd/Ctrl+Shift+V` 强制粘贴剪贴板图片），自动落盘到文档旁 `assets/` 目录并插入便携相对路径。
-    2. 工具栏 / 快捷键插入本地图片（`Cmd/Ctrl+Shift+I`）。
-    3. 直接将本地图片拖放到编辑器窗口插入。
-    4. 点击项目树中的图片文件在 **独立图片查看标签页** 中打开（支持缩放、适应窗口、1:1、复制、裁剪/标注、一键插入当前文档）。
-- **三端统一 1:1 微信 / Snipaste 风格截图与标注**：
-  - 支持 **区域截图**（`Cmd/Ctrl+Shift+X`）、**全屏截图（自动短暂隐藏本窗口）**、**延时 3 秒截图**。
-  - **Windows / macOS / Linux 三端统一体验**：区域截图直接铺开 1:1 无边框置顶全屏暗色蒙层，实时显示选区像素尺寸；松手即在选区下方弹出悬浮工具栏（重选、红框标注与撤销、保存、复制、✓ 完成插入）；支持**双击选区 / `Enter`** 直接完成、**右键**重选或退出。
-  - 零 CGO 实现：Windows 采用纯 Go Win32 GDI `CreateDIBSection` + `BitBlt`（不依赖 PowerShell 或第三方软件，适合受限/内网环境）；macOS 使用系统 `screencapture`；Linux 自动适配 `grim`、`gnome-screenshot`、`xfce4-screenshooter`、`scrot`、`import`。
-- **导出 PDF 与 Word (`.docx`) 文档**：
-  - 顶部工具栏「导出」菜单或文件菜单一键导出 `.pdf` / `.docx`，纯 Go 零外部依赖，完整支持中文排版、表格、代码块与**自动内嵌本地图片**，方便发给他人直接查阅。
-- **代码编辑与保存安全**：
-  - 多语言高亮、查找/替换（含正则）、跳转行、撤销重做、缩进、注释、行号、括号补全、折叠、多光标、自动换行。
-  - 保留 UTF-8 BOM 与 LF/CRLF；同目录临时文件原子替换、保存前指纹冲突检测、关闭/退出逐标签保存确认，拒绝非 UTF-8 二进制与特殊设备文件。
+---
 
-## 快捷键
+## Visual Tour
 
-| 功能 | 快捷键 |
+### 1:1 Region Snipping & Annotation Overlay (macOS / Windows / Linux)
+
+Press `Cmd/Ctrl+Shift+X` to freeze your screen in a 1:1 frameless overlay — no shrunk modal, no third-party capture tools required. After selecting a region, SnapNote automatically activates the **Red Box** tool and docks a compact floating toolbar supporting **rectangle, straight line, arrow, freehand pen, inline CJK/English text, 4 colors, undo (`Cmd/Ctrl+Z`)**, and **double-click / `Enter` to save and insert**.
+
+<p align="center">
+  <img src="docs/screenshots/snip-overlay.png" alt="SnapNote 1:1 Region Snipping and Annotation Overlay" width="100%" />
+</p>
+
+### Warm Paper Light Theme & Multi-Language Code Editing
+
+Switch effortlessly between **Obsidian Slate Dark** and **Warm Paper Light** (`Cmd/Ctrl+Shift+T`), with 35+ built-in syntax highlighters, multi-cursor editing, find/replace with regex, code folding, font zoom, and a fuzzy **Command Palette** (`Cmd/Ctrl+K`).
+
+<p align="center">
+  <img src="docs/screenshots/light-code-editor.png" alt="SnapNote Warm Paper Light Theme and Go Code Editing" width="100%" />
+</p>
+
+### Dedicated Image Viewer & Click-to-Reveal Inline Images
+
+Click any `.png`, `.jpg`, `.gif`, `.webp`, or `.bmp` file in the project tree to inspect it in a dedicated **Image Viewer tab** (Fit / 1:1 / Zoom / Copy / Crop & Annotate / Insert into Document). Inside Markdown documents, raw `![alt](path)` lines and image info bars stay hidden until you click the image or move your caret onto the line.
+
+<p align="center">
+  <img src="docs/screenshots/image-viewer.png" alt="SnapNote Dedicated Image Viewer Tab" width="100%" />
+</p>
+
+---
+
+## Why SnapNote?
+
+- **Zero Electron, Zero WebView**: Pure Go (`CGO_ENABLED=0`) native desktop UI. Instant cold start, tiny memory footprint, and works smoothly even in locked-down or air-gapped enterprise environments.
+- **Built for Visual Technical Notes**: Paste screenshots directly from your clipboard (`Cmd/Ctrl+V`), drag-and-drop images, or capture and annotate on the spot — images are automatically stored in portable relative `assets/` folders next to your note.
+- **Ready to Share with Anyone**: Export any note or code file directly to a cleanly paginated **PDF (`.pdf`)** or editable **Word document (`.docx`)** with full CJK/English typography, tables, shaded code blocks, and embedded images — no Pandoc, LaTeX, or external dependencies needed.
+- **Safe Atomic File Handling**: Preserves UTF-8 BOM and LF/CRLF endings, writes via same-directory temp files + sync + atomic rename, detects external disk conflicts before overwriting, and prompts per dirty tab before closing.
+
+---
+
+## Key Features
+
+| Area | Capabilities |
 | --- | --- |
-| 命令面板 | Cmd/Ctrl+K 或 Cmd/Ctrl+Shift+P |
-| 新建 / 打开文件 | Cmd/Ctrl+N / O |
-| 打开文件夹 | Cmd/Ctrl+Shift+O |
-| 保存 / 另存为 | Cmd/Ctrl+S / Shift+S |
-| 插入图片 / 粘贴剪贴板图片 | Cmd/Ctrl+Shift+I / Shift+V |
-| 区域截图（1:1 全屏蒙层） | Cmd/Ctrl+Shift+X |
-| 关闭标签 | Cmd/Ctrl+W |
-| 切换标签 | Ctrl+Tab / Ctrl+Shift+Tab |
-| 显示/隐藏项目树 | Cmd/Ctrl+B |
-| 切换 Obsidian 实时预览 / 源码 | Cmd/Ctrl+E |
-| 切换浅色/深色主题 | Cmd/Ctrl+Shift+T |
-| 切换自动换行 | Alt+Z |
-| 放大 / 缩小 / 重置字号 | Cmd/Ctrl+= / - / 0 |
-| 查找 / 替换 | Cmd/Ctrl+F / Alt+F |
-| 跳转到行 | Ctrl+G |
-| 行注释 / 缩进 | Cmd/Ctrl+/ · Cmd/Ctrl+] / [ |
+| **Unified Native Workspace** | Hidden inset title bar (`TitleBarHiddenInset`), resizable split sidebar (`ui.Split`) with live file filter, hidden-files toggle, collapse-all, and expand-preserving refresh; multi-tab bar with `+` quick-new, duplicate-name disambiguation, and right-click context menu; Dark & Light themes (`Cmd/Ctrl+Shift+T`); Command Palette (`Cmd/Ctrl+K`); clickable status bar pills (Go to Line, LF/CRLF toggle, selection count). |
+| **Obsidian-Style Live Preview** | Toggle Live Preview / Source mode (`Cmd/Ctrl+E`): scaled headings (`#`–`######`), hidden inline syntax off the caret line with IME `MarkedRange`-scoped awareness (typing Chinese never disturbs unrelated lines), clickable `- [ ]`/`- [x]` task checkboxes, native rendered tables, blockquotes, horizontal rules, and quick Markdown formatting commands. |
+| **Inline Images & Image Tab** | Supports PNG, JPEG, GIF, WebP, and BMP with async bitmap caching. Raw `![alt](path)` lines and image footers stay hidden by default; click any inline image to reveal dimensions, Lightbox zoom, Copy, Crop/Annotate, Edit Source, or Open in Tab. Insert via clipboard paste, file picker (`Cmd/Ctrl+Shift+I`), drag-and-drop, or Image Viewer tab. |
+| **1:1 Screenshot & Annotations** | Unified WeChat/Snipaste-style 1:1 full-screen overlay across macOS, Windows (pure-Go Win32 GDI `CreateDIBSection` + `BitBlt`, zero PowerShell), and Linux (`grim` / `gnome-screenshot` / `xfce4-screenshooter` / `scrot` / `import`). Default region capture does not hide SnapNote (with a dedicated **Hide Window & Region Capture** option, plus Full-Screen and 3-second Delayed capture). Auto-selects Red Box after cropping; supports Rect, Line, Arrow, Freehand Pen, CJK/English Text, 4 colors, Undo (`Cmd/Ctrl+Z`), and double-click / `Enter` save. |
+| **PDF & Word (`.docx`) Export** | Pure-Go, zero-dependency export from the top toolbar, File menu, or Command Palette. `.docx` bundles full OOXML styles, tables, code blocks, and embedded PNGs in `word/media/`; `.pdf` uses MyGo's native font shaper with block-aware A4 pagination and page footers. |
 
-## 验证
+---
 
-```sh
+## Download
+
+Download pre-built installers and binaries for **macOS (Apple Silicon & Intel)**, **Windows (x64)**, and **Linux (x64 & ARM64)** from [GitHub Releases](https://github.com/jeanlyn/snapnote/releases):
+
+- **macOS**: `snapnote-<ver>-arm64.dmg` (Apple Silicon) / `snapnote-<ver>-amd64.dmg` (Intel)
+- **Windows**: `snapnote-setup-<ver>-amd64.exe` (per-user NSIS installer, **no admin privileges required**) & `SnapNote-windows-amd64.exe` (portable single executable)
+- **Linux**: `.tar.gz` / `.deb` / `.rpm` (`amd64` & `arm64`)
+
+### macOS Gatekeeper Note
+
+Because SnapNote is not yet notarized with an Apple Developer ID, macOS may show a warning on first launch. After dragging `SnapNote.app` to `/Applications`, run:
+
+```bash
+xattr -cr /Applications/SnapNote.app
+```
+
+Or open **System Settings → Privacy & Security** and click **Open Anyway**.
+
+> **Windows SmartScreen**: If Windows shows *"Windows protected your PC"*, click **More info** → **Run anyway**.
+
+---
+
+## Keyboard Shortcuts
+
+| Action | Shortcut |
+| --- | --- |
+| Command Palette | `Cmd/Ctrl + K` or `Cmd/Ctrl + Shift + P` |
+| New / Open File | `Cmd/Ctrl + N` / `Cmd/Ctrl + O` |
+| Open Folder | `Cmd/Ctrl + Shift + O` |
+| Save / Save As | `Cmd/Ctrl + S` / `Cmd/Ctrl + Shift + S` |
+| Region Screenshot (1:1 Overlay) | `Cmd/Ctrl + Shift + X` |
+| Insert Image / Paste Clipboard Image | `Cmd/Ctrl + Shift + I` / `Cmd/Ctrl + Shift + V` |
+| Toggle Obsidian Live Preview / Source | `Cmd/Ctrl + E` |
+| Toggle Project Sidebar | `Cmd/Ctrl + B` |
+| Switch Dark / Light Theme | `Cmd/Ctrl + Shift + T` |
+| Toggle Soft Wrap | `Alt + Z` |
+| Zoom Font In / Out / Reset | `Cmd/Ctrl + =` / `-` / `0` |
+| Find / Replace / Go to Line | `Cmd/Ctrl + F` / `Cmd/Ctrl + Alt + F` / `Ctrl + G` |
+| Toggle Line Comment / Indent / Outdent | `Cmd/Ctrl + /` · `Cmd/Ctrl + ]` / `[` |
+| Close / Switch Tabs | `Cmd/Ctrl + W` · `Ctrl + Tab` / `Ctrl + Shift + Tab` |
+
+---
+
+## Build from Source
+
+Requires **Go 1.27.3+** (no C compiler or Node.js required):
+
+```bash
+# Run directly
+CGO_ENABLED=0 go run . ./samples
+
+# Build native local app bundle (macOS .app without DMG)
+./scripts/build-local.sh --skip-dmg
+
+# Fast bare binary build
+./scripts/build-local.sh --bare
+```
+
+### Tests & Reproducible Screenshots
+
+```bash
 CGO_ENABLED=0 go test -count=1 ./...
 CGO_ENABLED=0 go vet ./...
 python3 -m unittest discover -s scripts -p "test_*.py" -v
+
+# Regenerate all synthetic README screenshots deterministically:
+SNAPNOTE_SNAPSHOT_DIR=docs/screenshots CGO_ENABLED=0 go test -count=1 -v -run TestRenderReadmeScreenshots .
 ```
 
-依赖通过 `go.mod`/`go.sum` 锁定为 `github.com/egoist/mygo v1.0.0-beta.13`。第三方组件通知见 `THIRD_PARTY_NOTICES.md`。
+### Release Workflow
 
-## 发版流程
+Tag-driven CI/CD pipelines live in `.github/workflows/ci.yml` and `.github/workflows/release.yml`:
 
-仓库配置了自动构建与发布工作流：
+```bash
+# 1. Add ## X.Y.Z notes to CHANGELOG.md and commit
+# 2. Dry-run full checks (vet, tests, 5-platform cross-compile):
+./scripts/release.sh vX.Y.Z --dry-run
 
-1. **`.github/workflows/ci.yml`**：推送 `main` 或 PR 时自动运行 `go vet`、`go test`、脚本测试以及 5 平台交叉编译验证（macOS ARM64/Intel、Windows x64、Linux x64/ARM64）。
-2. **`.github/workflows/release.yml`**：推送 `v*` 标签或手动 `workflow_dispatch` 时，先执行完整测试，再构建 5 平台原生安装包（macOS `.dmg`/`.app.zip`、Windows NSIS 免管理员安装包 `.exe` 与绿色单文件 `.exe`、Linux `.tar.gz`/`.deb`/`.rpm`），生成统一 `SHA256SUMS.txt` 并自动发布 GitHub Release。
-
-一键发版准备脚本：
-
-```sh
-# 1. 在 CHANGELOG.md 中补充 ## X.Y.Z 更新说明并提交
-# 2. 本地预演检查（跑测试、vet、5 平台交叉编译，不修改 git 状态）：
-./scripts/release.sh v0.2.2 --dry-run
-
-# 3. 正式同步 mygo.json 版本并打 annotated tag：
-./scripts/release.sh v0.2.2
-
-# 4. 推送触发 GitHub Actions 自动构建并发布 Release（或直接加 --push）：
-git push origin main v0.2.2
+# 3. Sync mygo.json, create annotated tag, and push to trigger GitHub Release:
+./scripts/release.sh vX.Y.Z --push
 ```
 
-> macOS 如遇未公证提示，将 `SnapNote.app` 拖入 `/Applications` 后执行 `xattr -cr /Applications/SnapNote.app`，或在「系统设置 → 隐私与安全性」中选择「仍要打开」。
+Third-party component licenses are listed in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) and [`licenses/`](licenses/).
