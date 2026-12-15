@@ -905,31 +905,45 @@ func (e *editorWindow) imageTabView(tab *editorTab) {
 			})
 		})
 
-		// Scrollable canvas area
+		// Canvas area: clipped container in Fit mode so ui.Image fills cleanly;
+		// scrollable container when zoomed in to a fixed pixel scale.
 		ui.Box().Style(
 			s.Grow(1), s.Width(s.Fill), s.MinHeight(0),
-			s.Overflow(s.ScrollBoth),
 			s.Background(s.LightDark(s.Hex("#eceff4"), s.Hex("#12151a"))),
-			s.Padding(24),
-			s.Align(s.Center), s.Justify(s.Center),
+			s.Overflow(s.Clip),
 		).Children(func() {
 			ui.Dynamic(func() {
 				z := zoom.Get()
 				if tab.ImageBitmap == nil {
-					ui.Text("无法显示图片").Style(s.TextColor(s.Palette.TextMuted))
+					ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+						ui.Text("无法显示图片").Style(s.TextColor(s.Palette.TextMuted))
+					})
 					return
 				}
 				if z <= 0 {
-					ui.Image(tab.ImageBitmap).Fit(ui.Contain).Style(s.Width(s.Fill), s.Height(s.Fill))
+					ui.Box().Style(
+						s.Width(s.Fill), s.Height(s.Fill),
+						s.Padding(24),
+						s.Align(s.Center), s.Justify(s.Center),
+					).Children(func() {
+						ui.Image(tab.ImageBitmap).Fit(ui.ScaleDown).Style(s.Width(s.Fill), s.Height(s.Fill))
+					})
 					return
 				}
 				w := float32(tab.ImageWidth) * z
 				h := float32(tab.ImageHeight) * z
 				ui.Box().Style(
-					s.Radius(6), s.Overflow(s.Clip),
-					s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+					s.Width(s.Fill), s.Height(s.Fill),
+					s.Overflow(s.ScrollBoth),
+					s.Padding(24),
+					s.Align(s.Center), s.Justify(s.Center),
 				).Children(func() {
-					ui.Image(tab.ImageBitmap).Fit(ui.Contain).Style(s.Width(w), s.Height(h))
+					ui.Box().Style(
+						s.Radius(6), s.Overflow(s.Clip),
+						s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+					).Children(func() {
+						ui.Image(tab.ImageBitmap).Fit(ui.Contain).Style(s.Width(w), s.Height(h))
+					})
 				})
 			})
 		})
