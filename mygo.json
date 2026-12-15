@@ -2,9 +2,9 @@
   "name": "SnapNote",
   "slug": "snapnote",
   "identifier": "io.github.jeanlyn.snapnote",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "publisher": "SnapNote",
-  "copyright": "© 2026 SnapNote",
+  "copyright": "\u00a9 2026 SnapNote",
   "out": "build",
   "icon": "resources/icon.png",
   "linux": {
@@ -12,13 +12,35 @@
   },
   "fileAssociations": [
     {
-      "ext": ["md", "markdown", "txt", "go", "js", "ts", "json", "py", "rs", "yaml", "yml", "toml", "sql", "sh"],
+      "ext": [
+        "md",
+        "markdown",
+        "txt",
+        "go",
+        "js",
+        "ts",
+        "json",
+        "py",
+        "rs",
+        "yaml",
+        "yml",
+        "toml",
+        "sql",
+        "sh"
+      ],
       "name": "Source & Markdown Document",
       "mimeType": "text/plain",
       "role": "Editor"
     },
     {
-      "ext": ["png", "jpg", "jpeg", "gif", "webp", "bmp"],
+      "ext": [
+        "png",
+        "jpg",
+        "jpeg",
+        "gif",
+        "webp",
+        "bmp"
+      ],
       "name": "Image File",
       "mimeType": "image/png",
       "role": "Viewer"
