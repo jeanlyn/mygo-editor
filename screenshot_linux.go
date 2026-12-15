@@ -12,12 +12,12 @@ import (
 	"github.com/egoist/mygo"
 )
 
-func shouldHideWindowForCapture(_ CaptureMode) bool {
-	return true
+func shouldHideWindowForCapture(mode CaptureMode) bool {
+	return mode == CaptureRegionHide || mode == CaptureFullScreen || mode == CaptureDelayed
 }
 
 func useFullScreenSnipOverlay(mode CaptureMode) bool {
-	return mode == CaptureRegion
+	return mode == CaptureRegion || mode == CaptureRegionHide
 }
 
 func overlayWindowRect(disp mygo.Display) mygo.Rectangle {
@@ -37,7 +37,7 @@ func captureScreenPlatform(mode CaptureMode, disp *mygo.Display) ([]byte, error)
 	_ = os.Remove(tmpPath)
 	defer os.Remove(tmpPath)
 
-	if mode == CaptureRegion && disp != nil {
+	if (mode == CaptureRegion || mode == CaptureRegionHide) && disp != nil {
 		r := overlayWindowRect(*disp)
 		if ok, err := tryLinuxGeometryCapture(r, tmpPath); ok {
 			if err != nil {

@@ -435,11 +435,13 @@ func (e *editorWindow) topBarView() {
 
 		ui.MenuButton("", func(m *ui.Menu) {
 			m.Item("区域截图").Shortcut(ui.Cmd|ui.Shift, ui.KeyX).OnClick(func() { e.startScreenshot(CaptureRegion) })
-			m.Item("全屏截图（自动隐藏窗口）").OnClick(func() { e.startScreenshot(CaptureFullScreen) })
+			m.Item("隐藏窗口后区域截图").OnClick(func() { e.startScreenshot(CaptureRegionHide) })
+			m.Separator()
+			m.Item("全屏截图（隐藏窗口）").OnClick(func() { e.startScreenshot(CaptureFullScreen) })
 			m.Item("延时 3 秒截图").OnClick(func() { e.startScreenshot(CaptureDelayed) })
 			m.Separator()
 			m.Item("粘贴剪贴板图片").Shortcut(ui.Cmd|ui.Shift, ui.KeyV).OnClick(e.pasteImageFromClipboard)
-		}).Label("截图").Style(styleToolbarBtn).Tooltip("内置截屏与裁剪标注 (" + ui.ShortcutText(ui.Cmd|ui.Shift, ui.KeyX) + ")").Children(func() {
+		}).Label("截图").Style(styleToolbarBtn).Tooltip("1:1 框选截屏与标注 (" + ui.ShortcutText(ui.Cmd|ui.Shift, ui.KeyX) + ")").Children(func() {
 			ui.Icon(iconCamera).Style(styleIcon14)
 			ui.Text("截图").Style(s.FontSize(12), s.NoWrap(true))
 		})
@@ -934,8 +936,9 @@ func (e *editorWindow) paletteView() {
 			{ID: "export-docx", Title: "导出为 Word (.docx)…", Detail: "将当前文档及图片打包为可编辑的 Word 文档", Keywords: "export word docx doc share"},
 			{ID: "insert-image", Title: "插入图片…", Detail: "选择本地图片并插入到当前文档（支持内联预览）", Keywords: "insert image photo picture", Shortcut: command.Shortcut{Mods: ui.Cmd | ui.Shift, Key: ui.KeyI}},
 			{ID: "paste-image", Title: "粘贴剪贴板图片", Detail: "将剪贴板中的图片保存到 assets 并插入文档", Keywords: "paste image clipboard", Shortcut: command.Shortcut{Mods: ui.Cmd | ui.Shift, Key: ui.KeyV}},
-			{ID: "shot-region", Title: "区域截图", Detail: "框选屏幕区域并裁剪/标注后插入或复制", Keywords: "screenshot capture region snip", Shortcut: command.Shortcut{Mods: ui.Cmd | ui.Shift, Key: ui.KeyX}},
-			{ID: "shot-full", Title: "全屏截图（自动隐藏窗口）", Detail: "短暂隐藏编辑器并截取整个桌面，进入裁剪工作台", Keywords: "screenshot capture fullscreen desktop"},
+			{ID: "shot-region", Title: "区域截图（不隐藏当前窗口）", Detail: "直接进入 1:1 全屏框选蒙层，支持红框/线条/箭头/手写/文字标注", Keywords: "screenshot capture region snip", Shortcut: command.Shortcut{Mods: ui.Cmd | ui.Shift, Key: ui.KeyX}},
+			{ID: "shot-region-hide", Title: "隐藏窗口后区域截图", Detail: "先隐藏 SnapNote 再进入 1:1 全屏框选蒙层", Keywords: "screenshot capture region hide behind"},
+			{ID: "shot-full", Title: "全屏截图（隐藏窗口）", Detail: "短暂隐藏编辑器并截取整个桌面，进入裁剪工作台", Keywords: "screenshot capture fullscreen desktop"},
 			{ID: "shot-delay", Title: "延时 3 秒截图", Detail: "等待 3 秒切换到其他应用后自动截屏", Keywords: "screenshot capture delay timer"},
 			{ID: "toggle-live-preview", Title: "切换 Obsidian 实时预览 / 源码模式", Detail: "Markdown 标题、粗斜体、复选框、表格与图片即写即见", Keywords: "obsidian markdown live preview source", Shortcut: command.Shortcut{Mods: ui.Cmd, Key: ui.KeyE}},
 			{ID: "md-bold", Title: "Markdown: 粗体 (**text**)", Keywords: "markdown bold strong"},
@@ -996,6 +999,8 @@ func (e *editorWindow) paletteView() {
 			e.pasteImageFromClipboard()
 		case id == "shot-region":
 			e.startScreenshot(CaptureRegion)
+		case id == "shot-region-hide":
+			e.startScreenshot(CaptureRegionHide)
 		case id == "shot-full":
 			e.startScreenshot(CaptureFullScreen)
 		case id == "shot-delay":

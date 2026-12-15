@@ -77,17 +77,12 @@ type bitmapInfo struct {
 	BmiColors [1]uint32
 }
 
-// On Windows, hide the editor briefly before grabbing the desktop in all modes
-// so the editor never obscures what the user wants to capture.
-func shouldHideWindowForCapture(_ CaptureMode) bool {
-	return true
+func shouldHideWindowForCapture(mode CaptureMode) bool {
+	return mode == CaptureRegionHide || mode == CaptureFullScreen || mode == CaptureDelayed
 }
 
-// useFullScreenSnipOverlay returns true for interactive region capture on
-// Windows so users get a native 1:1 full-screen WeChat/Snipaste-style snipper
-// directly over their real desktop instead of a shrunk modal window.
 func useFullScreenSnipOverlay(mode CaptureMode) bool {
-	return mode == CaptureRegion
+	return mode == CaptureRegion || mode == CaptureRegionHide
 }
 
 func overlayWindowRect(disp mygo.Display) mygo.Rectangle {

@@ -2,7 +2,10 @@ package main
 
 import (
 	"fmt"
+	"math"
+	"strings"
 	"sync"
+	"time"
 
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
@@ -17,15 +20,17 @@ type snipOverlayCallbacks struct {
 }
 
 // openSnipOverlay opens a frameless, always-on-top 1:1 full-screen window
-// covering disp so the user can drag-select directly on their frozen desktop
-// just like WeChat / Snipaste.
-func (e *editorWindow) openSnipOverlay(sess *screenshotSession, disp mygo.Display) {
+// covering disp so the user can drag-select and annotate directly on their
+// frozen desktop just like WeChat / Snipaste.
+func (e *editorWindow) openSnipOverlay(sess *screenshotSession, disp mygo.Display, wasHidden bool) {
 	var overlayWin *mygo.Window
 	var restoreOnce sync.Once
 	restoreMain := func() {
 		restoreOnce.Do(func() {
 			if e.win != nil {
-				e.win.Show()
+				if wasHidden {
+					e.win.Show()
+				}
 				e.win.Focus()
 			}
 		})
@@ -88,13 +93,15 @@ func (e *editorWindow) openSnipOverlay(sess *screenshotSession, disp mygo.Displa
 }
 
 // snipOverlayView renders the 1:1 WeChat/Snipaste-style full-screen capture
-// surface with crosshair selection, live pixel badge, red-box annotation, and
-// a floating action toolbar positioned right beneath the selected area.
+// surface with crosshair selection, auto-switch to Red Box after selection,
+// full annotation tools (rect, line, arrow, freehand pen, text input),
+// color palette, undo, double-click save, and floating action toolbar.
 func snipOverlayView(sess *screenshotSession, cbs snipOverlayCallbacks) {
 	c := ui.Current()
 	c.SetTheme(chromeTheme)
 
-	tool := ui.NewSignal(0) // 0 = select/reselect region, 1 = red highlight box
+	tool := ui.NewSignal(shotToolSelect)
+	colorIdx := ui.NewSignal(0) // default red
 	hasSelection := ui.NewSignal(false)
 	draggingSig := ui.NewSignal(false)
 	editRev := ui.NewSignal[uint64](0)
@@ -104,9 +111,59 @@ func snipOverlayView(sess *screenshotSession, cbs snipOverlayCallbacks) {
 	sizeLabelY := ui.NewSignal[float32](0)
 	sizeLabelText := ui.NewSignal("")
 
+	// Inline text annotation input state
+	textActive := ui.NewSignal(false)
+	textDraft := ui.NewSignal("")
+	textAnchorX := ui.NewSignal[float32](0) // DIPs for input box
+	textAnchorY := ui.NewSignal[float32](0)
+	var textNormX, textNormY float32
+
 	var dragging bool
 	var draft shotRect
+	var draftPoints []shotPoint
 	var canvasEl ui.Element
+	var lastTapAt time.Time
+	var lastTapX, lastTapY float32
+
+	activeColor := func() (idx int) {
+		idx = colorIdx.Peek()
+		if idx < 0 || idx >= len(shotPalette) {
+			idx = 0
+		}
+		return idx
+	}
+
+	commitPendingText := func() {
+		if !textActive.Peek() {
+			return
+		}
+		txt := strings.TrimSpace(textDraft.Peek())
+		textActive.Set(false)
+		textDraft.Set("")
+		if txt != "" {
+			sess.Annotations = append(sess.Annotations, shotAnnotation{
+				Kind:  annText,
+				Rect:  shotRect{X0: textNormX, Y0: textNormY},
+				Text:  txt,
+				Color: shotPalette[activeColor()].Color,
+			})
+			editRev.Update(func(v uint64) uint64 { return v + 1 })
+			canvasEl.Repaint()
+		}
+	}
+
+	undoAnnotation := func() {
+		if textActive.Peek() {
+			textActive.Set(false)
+			textDraft.Set("")
+			return
+		}
+		if len(sess.Annotations) > 0 {
+			sess.Annotations = sess.Annotations[:len(sess.Annotations)-1]
+			editRev.Update(func(v uint64) uint64 { return v + 1 })
+			canvasEl.Repaint()
+		}
+	}
 
 	syncHUD := func(crop *shotRect) {
 		b := canvasEl.Bounds()
@@ -124,14 +181,14 @@ func snipOverlayView(sess *screenshotSession, cbs snipOverlayCallbacks) {
 		cw := (n.X1 - n.X0) * b.W
 		ch := (n.Y1 - n.Y0) * b.H
 
-		// Pixel badge floats just above top-left of selection (or inside if near top edge).
+		// Pixel badge floats just above top-left of selection.
 		lx := cx
 		ly := cy - 28
 		if ly < 8 {
 			ly = cy + 8
 		}
-		if lx+96 > b.W-8 {
-			lx = b.W - 104
+		if lx+104 > b.W-8 {
+			lx = b.W - 112
 		}
 		if lx < 8 {
 			lx = 8
@@ -139,9 +196,9 @@ func snipOverlayView(sess *screenshotSession, cbs snipOverlayCallbacks) {
 		sizeLabelX.Set(lx)
 		sizeLabelY.Set(ly)
 
-		// Floating WeChat/Snipaste toolbar docks below bottom-right of selection.
-		const estBarW = float32(368)
-		const barH = float32(36)
+		// Floating toolbar docks below bottom-right of selection, clamping cleanly inside viewport.
+		const estBarW = float32(556)
+		const barH = float32(38)
 		bx := cx + cw - estBarW
 		if bx < 10 {
 			bx = 10
@@ -149,9 +206,11 @@ func snipOverlayView(sess *screenshotSession, cbs snipOverlayCallbacks) {
 		if bx+estBarW > b.W-10 {
 			bx = b.W - estBarW - 10
 		}
+		if bx < 8 {
+			bx = 8
+		}
 		by := cy + ch + 8
 		if by+barH > b.H-10 {
-			// Flip above selection if near bottom edge, else tuck inside bottom-right.
 			if cy-barH-8 >= 10 {
 				by = cy - barH - 8
 			} else {
@@ -167,10 +226,11 @@ func snipOverlayView(sess *screenshotSession, cbs snipOverlayCallbacks) {
 	}
 
 	finishWith := func(fn func([]byte)) {
+		commitPendingText()
 		if fn == nil {
 			return
 		}
-		pngBytes, _, err := renderScreenshotOutput(sess.RawImage, sess.Crop, sess.Boxes)
+		pngBytes, _, err := renderScreenshotWithAnnotations(sess.RawImage, sess.Crop, sess.allAnnotations())
 		if err != nil {
 			if cbs.OnCancel != nil {
 				cbs.OnCancel()
@@ -181,22 +241,32 @@ func snipOverlayView(sess *screenshotSession, cbs snipOverlayCallbacks) {
 	}
 
 	ui.Shortcut(0, ui.KeyEscape, func() {
+		if textActive.Peek() {
+			textActive.Set(false)
+			textDraft.Set("")
+			return
+		}
 		if cbs.OnCancel != nil {
 			cbs.OnCancel()
 		}
 	})
 	ui.Shortcut(0, ui.KeyEnter, func() {
+		if textActive.Peek() {
+			commitPendingText()
+			return
+		}
 		if sess.Crop != nil && sess.Crop.valid() {
 			finishWith(cbs.OnInsert)
 		}
 	})
+	ui.Shortcut(ui.Cmd, ui.KeyZ, undoAnnotation)
 	ui.Shortcut(ui.Cmd, ui.KeyC, func() {
-		if sess.Crop != nil && sess.Crop.valid() {
+		if !textActive.Peek() && sess.Crop != nil && sess.Crop.valid() {
 			finishWith(cbs.OnCopy)
 		}
 	})
 	ui.Shortcut(ui.Cmd, ui.KeyS, func() {
-		if sess.Crop != nil && sess.Crop.valid() {
+		if !textActive.Peek() && sess.Crop != nil && sess.Crop.valid() {
 			finishWith(cbs.OnSave)
 		}
 	})
@@ -211,13 +281,19 @@ func snipOverlayView(sess *screenshotSession, cbs snipOverlayCallbacks) {
 			if b.W <= 0 || b.H <= 0 {
 				return
 			}
-			// Right-click: clear active selection first, or exit immediately if none (WeChat/Snipaste style).
+			// Right-click: cancel text -> clear active selection -> exit overlay.
 			if ev.Button == 1 {
 				if ev.Kind == ui.PointerRelease {
+					if textActive.Peek() {
+						textActive.Set(false)
+						textDraft.Set("")
+						return
+					}
 					if sess.Crop != nil && sess.Crop.valid() {
 						sess.Crop = nil
 						sess.Boxes = nil
-						tool.Set(0)
+						sess.Annotations = nil
+						tool.Set(shotToolSelect)
 						syncHUD(nil)
 						editRev.Update(func(v uint64) uint64 { return v + 1 })
 						canvasEl.Repaint()
@@ -233,21 +309,65 @@ func snipOverlayView(sess *screenshotSession, cbs snipOverlayCallbacks) {
 
 			nx := clamp01(ev.X / b.W)
 			ny := clamp01(ev.Y / b.H)
+			curTool := tool.Peek()
 
 			switch ev.Kind {
 			case ui.PointerPress:
-				// Double-click inside the active selection immediately confirms & inserts!
-				if ev.Clicks >= 2 && tool.Peek() == 0 && sess.Crop != nil && sess.Crop.valid() {
+				now := c.Now()
+				isDouble := ev.Clicks >= 2 || (!lastTapAt.IsZero() && now.Sub(lastTapAt) <= 400*time.Millisecond && math.Hypot(float64(ev.X-lastTapX), float64(ev.Y-lastTapY)) <= 8)
+				lastTapAt = now
+				lastTapX, lastTapY = ev.X, ev.Y
+
+				// Double-click inside the active selection immediately saves/inserts (works in all non-text tools!).
+				if isDouble && curTool != shotToolText && sess.Crop != nil && sess.Crop.valid() {
 					n := sess.Crop.normalized()
 					if nx >= n.X0 && nx <= n.X1 && ny >= n.Y0 && ny <= n.Y1 {
+						dragging = false
+						draggingSig.Set(false)
+						lastTapAt = time.Time{}
 						finishWith(cbs.OnInsert)
 						return
 					}
 				}
+
+				if curTool == shotToolText && sess.Crop != nil && sess.Crop.valid() {
+					commitPendingText()
+					tx := ev.X
+					ty := ev.Y
+					if tx+190 > b.W-8 {
+						tx = b.W - 198
+					}
+					if ty+34 > b.H-8 {
+						ty = b.H - 42
+					}
+					if tx < 8 {
+						tx = 8
+					}
+					if ty < 8 {
+						ty = 8
+					}
+					textNormX = clamp01(tx / b.W)
+					textNormY = clamp01(ty / b.H)
+					textAnchorX.Set(tx)
+					textAnchorY.Set(ty)
+					textDraft.Set("")
+					textActive.Set(true)
+					return
+				}
+
+				if textActive.Peek() {
+					commitPendingText()
+				}
 				dragging = true
 				draggingSig.Set(true)
 				draft = shotRect{X0: nx, Y0: ny, X1: nx, Y1: ny}
-				if tool.Peek() == 0 {
+				if curTool == shotToolFreehand {
+					draftPoints = []shotPoint{{X: nx, Y: ny}}
+				} else {
+					draftPoints = nil
+				}
+				if curTool == shotToolSelect {
+					sess.Annotations = nil
 					sess.Boxes = nil
 				}
 				canvasEl.Repaint()
@@ -256,9 +376,21 @@ func snipOverlayView(sess *screenshotSession, cbs snipOverlayCallbacks) {
 				if dragging {
 					draft.X1 = nx
 					draft.Y1 = ny
-					if tool.Peek() == 0 && draft.valid() {
-						norm := draft.normalized()
-						syncHUD(&norm)
+					switch curTool {
+					case shotToolSelect:
+						if draft.valid() {
+							norm := draft.normalized()
+							syncHUD(&norm)
+						}
+					case shotToolFreehand:
+						if len(draftPoints) == 0 {
+							draftPoints = append(draftPoints, shotPoint{X: nx, Y: ny})
+						} else {
+							last := draftPoints[len(draftPoints)-1]
+							if math.Hypot(float64(nx-last.X), float64(ny-last.Y)) >= 0.002 {
+								draftPoints = append(draftPoints, shotPoint{X: nx, Y: ny})
+							}
+						}
 					}
 					canvasEl.Repaint()
 				}
@@ -269,16 +401,54 @@ func snipOverlayView(sess *screenshotSession, cbs snipOverlayCallbacks) {
 					draggingSig.Set(false)
 					draft.X1 = nx
 					draft.Y1 = ny
-					if draft.valid() {
-						norm := draft.normalized()
-						if tool.Peek() == 0 {
+					col := shotPalette[activeColor()].Color
+
+					switch curTool {
+					case shotToolSelect:
+						if draft.valid() {
+							norm := draft.normalized()
 							sess.Crop = &norm
 							syncHUD(sess.Crop)
+							// Automatically default active tool to Red Box right after selecting a region!
+							tool.Set(shotToolRect)
 						} else {
-							sess.Boxes = append(sess.Boxes, norm)
+							syncHUD(sess.Crop)
 						}
-					} else if tool.Peek() == 0 {
-						syncHUD(sess.Crop)
+					case shotToolRect:
+						if draft.valid() {
+							sess.Annotations = append(sess.Annotations, shotAnnotation{
+								Kind:  annRect,
+								Rect:  draft.normalized(),
+								Color: col,
+							})
+						}
+					case shotToolLine:
+						if draft.validLine() {
+							sess.Annotations = append(sess.Annotations, shotAnnotation{
+								Kind:  annLine,
+								Rect:  draft,
+								Color: col,
+							})
+						}
+					case shotToolArrow:
+						if draft.validLine() {
+							sess.Annotations = append(sess.Annotations, shotAnnotation{
+								Kind:  annArrow,
+								Rect:  draft,
+								Color: col,
+							})
+						}
+					case shotToolFreehand:
+						draftPoints = append(draftPoints, shotPoint{X: nx, Y: ny})
+						if len(draftPoints) >= 2 {
+							pts := append([]shotPoint(nil), draftPoints...)
+							sess.Annotations = append(sess.Annotations, shotAnnotation{
+								Kind:   annFreehand,
+								Points: pts,
+								Color:  col,
+							})
+						}
+						draftPoints = nil
 					}
 					editRev.Update(func(v uint64) uint64 { return v + 1 })
 					canvasEl.Repaint()
@@ -288,6 +458,7 @@ func snipOverlayView(sess *screenshotSession, cbs snipOverlayCallbacks) {
 				if dragging {
 					dragging = false
 					draggingSig.Set(false)
+					draftPoints = nil
 					canvasEl.Repaint()
 				}
 			}
@@ -301,9 +472,42 @@ func snipOverlayView(sess *screenshotSession, cbs snipOverlayCallbacks) {
 					H: (n.Y1 - n.Y0) * r.H,
 				}
 			}
+			ptDip := func(nx, ny float32) (float32, float32) {
+				return r.X + nx*r.W, r.Y + ny*r.H
+			}
+			paintLine := func(x0, y0, x1, y1 float32, col s.Color, arrow bool) {
+				var path ui.Path
+				path.MoveTo(x0, y0).LineTo(x1, y1)
+				p.StrokePath(&path, 2.6, col)
+				if arrow {
+					ang := math.Atan2(float64(y1-y0), float64(x1-x0))
+					const headLen = 13.0
+					const spread = 0.46
+					lx := x1 - float32(headLen*math.Cos(ang-spread))
+					ly := y1 - float32(headLen*math.Sin(ang-spread))
+					rx := x1 - float32(headLen*math.Cos(ang+spread))
+					ry := y1 - float32(headLen*math.Sin(ang+spread))
+					var head ui.Path
+					head.MoveTo(lx, ly).LineTo(x1, y1).LineTo(rx, ry)
+					p.StrokePath(&head, 2.6, col)
+				}
+			}
+			paintFreehand := func(pts []shotPoint, col s.Color) {
+				if len(pts) < 2 {
+					return
+				}
+				var path ui.Path
+				x0, y0 := ptDip(pts[0].X, pts[0].Y)
+				path.MoveTo(x0, y0)
+				for i := 1; i < len(pts); i++ {
+					x, y := ptDip(pts[i].X, pts[i].Y)
+					path.LineTo(x, y)
+				}
+				p.StrokePath(&path, 2.6, col)
+			}
 
 			var activeCrop *shotRect
-			if dragging && tool.Peek() == 0 && draft.valid() {
+			if dragging && tool.Peek() == shotToolSelect && draft.valid() {
 				norm := draft.normalized()
 				activeCrop = &norm
 			} else if sess.Crop != nil && sess.Crop.valid() {
@@ -312,17 +516,14 @@ func snipOverlayView(sess *screenshotSession, cbs snipOverlayCallbacks) {
 
 			scrim := s.RGBA(0, 0, 0, 0.42)
 			if activeCrop == nil {
-				// Whole screen dimmed softly until the user starts dragging a region.
 				p.Fill(r, scrim, 0)
 			} else {
 				cr := toDip(*activeCrop)
-				// Four non-overlapping darkened bands outside the bright crystal-clear selection.
 				p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: cr.Y - r.Y}, scrim, 0)
 				p.Fill(ui.Rect{X: r.X, Y: cr.Y + cr.H, W: r.W, H: (r.Y + r.H) - (cr.Y + cr.H)}, scrim, 0)
 				p.Fill(ui.Rect{X: r.X, Y: cr.Y, W: cr.X - r.X, H: cr.H}, scrim, 0)
 				p.Fill(ui.Rect{X: cr.X + cr.W, Y: cr.Y, W: (r.X + r.W) - (cr.X + cr.W), H: cr.H}, scrim, 0)
 
-				// Crisp accent selection outline + 8 anchor handles.
 				p.Border(cr, s.Palette.Accent, 2, 0)
 				const hs = float32(7)
 				anchors := [][2]float32{
@@ -340,20 +541,100 @@ func snipOverlayView(sess *screenshotSession, cbs snipOverlayCallbacks) {
 				}
 			}
 
-			// Draw committed + live red highlight boxes.
-			red := s.Hex("#ef4444")
+			// Draw committed annotations (rect / line / arrow / freehand).
 			whiteHalo := s.RGBA(255, 255, 255, 0.78)
-			for _, box := range sess.Boxes {
-				dr := toDip(box)
-				p.Border(ui.Rect{X: dr.X - 1, Y: dr.Y - 1, W: dr.W + 2, H: dr.H + 2}, whiteHalo, 1, 2)
-				p.Border(dr, red, 2.5, 2)
+			for _, ann := range sess.Annotations {
+				col := nrgbaToStyle(ann.Color)
+				switch ann.Kind {
+				case annRect:
+					dr := toDip(ann.Rect)
+					p.Border(ui.Rect{X: dr.X - 1, Y: dr.Y - 1, W: dr.W + 2, H: dr.H + 2}, whiteHalo, 1, 2)
+					p.Border(dr, col, 2.5, 2)
+				case annLine:
+					x0, y0 := ptDip(ann.Rect.X0, ann.Rect.Y0)
+					x1, y1 := ptDip(ann.Rect.X1, ann.Rect.Y1)
+					paintLine(x0, y0, x1, y1, col, false)
+				case annArrow:
+					x0, y0 := ptDip(ann.Rect.X0, ann.Rect.Y0)
+					x1, y1 := ptDip(ann.Rect.X1, ann.Rect.Y1)
+					paintLine(x0, y0, x1, y1, col, true)
+				case annFreehand:
+					paintFreehand(ann.Points, col)
+				}
 			}
-			if dragging && tool.Peek() == 1 && draft.valid() {
-				dr := toDip(draft)
-				p.Border(dr, red, 2.5, 2)
+
+			// Draw live drag preview.
+			if dragging {
+				col := nrgbaToStyle(shotPalette[activeColor()].Color)
+				switch tool.Peek() {
+				case shotToolRect:
+					if draft.valid() {
+						p.Border(toDip(draft), col, 2.5, 2)
+					}
+				case shotToolLine:
+					if draft.validLine() {
+						x0, y0 := ptDip(draft.X0, draft.Y0)
+						x1, y1 := ptDip(draft.X1, draft.Y1)
+						paintLine(x0, y0, x1, y1, col, false)
+					}
+				case shotToolArrow:
+					if draft.validLine() {
+						x0, y0 := ptDip(draft.X0, draft.Y0)
+						x1, y1 := ptDip(draft.X1, draft.Y1)
+						paintLine(x0, y0, x1, y1, col, true)
+					}
+				case shotToolFreehand:
+					paintFreehand(draftPoints, col)
+				}
 			}
 		}).Children(func() {
 			ui.Image(sess.Bitmap).Fit(ui.FillBox).Style(s.Width(s.Fill), s.Height(s.Fill))
+		})
+
+		// Committed text annotations rendered cleanly at their exact overlay positions.
+		ui.Dynamic(func() {
+			editRev.Get()
+			b := canvasEl.Bounds()
+			if b.W <= 0 || b.H <= 0 {
+				return
+			}
+			for _, ann := range sess.Annotations {
+				if ann.Kind != annText || strings.TrimSpace(ann.Text) == "" {
+					continue
+				}
+				tx := ann.Rect.X0 * b.W
+				ty := ann.Rect.Y0 * b.H
+				col := nrgbaToStyle(ann.Color)
+				ui.Box().Style(
+					s.Position(s.Absolute), s.Left(tx), s.Top(ty), s.ZIndex(7),
+					s.Padding(3, 8), s.Radius(4),
+					s.Background(s.RGBA(18, 22, 28, 0.72)),
+				).Children(func() {
+					ui.Text(ann.Text).Style(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(col))
+				})
+			}
+		})
+
+		// Inline text input popup when the user clicks in Text annotation mode.
+		ui.Show(textActive, func() {
+			ui.Row().Label("文字标注输入").Style(
+				s.Position(s.Absolute), s.ZIndex(12),
+				s.Dynamic(func() s.Attr {
+					return s.Of(s.Left(textAnchorX.Get()), s.Top(textAnchorY.Get()))
+				}),
+				s.Gap(4), s.Padding(4), s.Radius(6),
+				s.Background(s.Hex("#1e2229")),
+				s.BorderWidth(1), s.BorderColor(s.Palette.Accent),
+				s.Align(s.Center),
+			).Children(func() {
+				ui.TextInput(textDraft).
+					Placeholder("输入标注文字，回车确认…").
+					OnSubmit(commitPendingText).
+					Label("标注文字").
+					AutoFocus().
+					Style(s.Width(176), s.Height(26), s.FontSize(12))
+				ui.PrimaryButton("确定").Style(s.Height(26), s.Padding(0, 8), s.FontSize(11)).OnClick(commitPendingText)
+			})
 		})
 
 		// Top-center onboarding hint before selection is made.
@@ -368,7 +649,7 @@ func snipOverlayView(sess *screenshotSession, cbs snipOverlayCallbacks) {
 					s.BorderWidth(1), s.BorderColor(s.RGBA(255, 255, 255, 0.14)),
 				).Children(func() {
 					ui.Icon(iconCamera).Style(styleIcon13, s.TextColor(s.Palette.Accent))
-					ui.Text("拖拽框选截图区域 · 双击或 Enter 插入 · Esc / 右键取消").
+					ui.Text("拖拽框选区域 · 双击选区或 Enter 保存 · Esc / 右键取消").
 						Style(s.FontSize(12), s.TextColor(s.Hex("#edf2f7")), s.NoWrap(true))
 				})
 			})
@@ -391,65 +672,97 @@ func snipOverlayView(sess *screenshotSession, cbs snipOverlayCallbacks) {
 
 		// Floating WeChat/Snipaste action toolbar right beneath the finalized selection.
 		ui.Show(func() bool { return hasSelection.Get() && !draggingSig.Get() }, func() {
+			toolToggle := func(id int, icon *ui.SVG, label, tip string) {
+				ui.ButtonBase().Label(label).Style(styleToolbarIconBtn, s.Dynamic(func() s.Attr {
+					if tool.Get() == id {
+						return s.Of(s.Background(s.Palette.SurfaceHover), s.TextColor(nrgbaToStyle(shotPalette[colorIdx.Get()].Color)))
+					}
+					return s.Attr{}
+				})).Tooltip(tip).OnClick(func() {
+					commitPendingText()
+					tool.Set(id)
+				}).Children(func() {
+					ui.Icon(icon).Style(styleIcon14)
+				})
+			}
+
 			ui.Row().Label("截图浮动工具栏").Style(
 				s.Position(s.Absolute), s.ZIndex(10),
 				s.Dynamic(func() s.Attr {
 					return s.Of(s.Left(barX.Get()), s.Top(barY.Get()))
 				}),
-				s.Height(36), s.Padding(0, 8), s.Gap(4), s.Align(s.Center),
+				s.Height(38), s.Padding(0, 8), s.Gap(3), s.Align(s.Center),
 				s.Radius(8),
 				s.Background(s.Hex("#1e2229")),
 				s.BorderWidth(1), s.BorderColor(s.Hex("#3d4656")),
 			).Children(func() {
-				// Reselect vs Red Box mode
-				ui.ButtonBase().Label("框选").Style(styleToolbarBtn, s.Dynamic(func() s.Attr {
-					if tool.Get() == 0 {
+				// Re-select crop
+				ui.ButtonBase().Label("框选").Style(styleToolbarIconBtn, s.Dynamic(func() s.Attr {
+					if tool.Get() == shotToolSelect {
 						return s.Of(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Accent))
 					}
 					return s.Attr{}
 				})).Tooltip("重新框选截图区域").OnClick(func() {
-					tool.Set(0)
+					commitPendingText()
+					tool.Set(shotToolSelect)
 				}).Children(func() {
-					ui.Icon(iconCrop).Style(styleIcon13)
-					ui.Text("重选").Style(s.FontSize(11), s.NoWrap(true))
-				})
-
-				ui.ButtonBase().Label("红框").Style(styleToolbarBtn, s.Dynamic(func() s.Attr {
-					if tool.Get() == 1 {
-						return s.Of(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Hex("#ef4444")))
-					}
-					return s.Attr{}
-				})).Tooltip("在选区内拖拽绘制红色标注框").OnClick(func() {
-					tool.Set(1)
-				}).Children(func() {
-					ui.Icon(iconRect).Style(styleIcon13)
-					ui.Text("红框").Style(s.FontSize(11), s.NoWrap(true))
-				})
-
-				ui.Show(func() bool {
-					editRev.Get()
-					return len(sess.Boxes) > 0
-				}, func() {
-					iconBtn(iconUndo, "撤销红框", "撤销上一个红框标注", true, func() {
-						if len(sess.Boxes) > 0 {
-							sess.Boxes = sess.Boxes[:len(sess.Boxes)-1]
-							editRev.Update(func(v uint64) uint64 { return v + 1 })
-							canvasEl.Repaint()
-						}
-					})
+					ui.Icon(iconCrop).Style(styleIcon14)
 				})
 
 				ui.Box().Style(styleDividerV)
 
-				toolBtn(iconSave, "保存", "另存为 PNG ("+ui.ShortcutText(ui.Cmd, ui.KeyS)+")", func() {
+				// Full annotation tools: Rect (default!), Line, Arrow, Freehand Pen, Text
+				toolToggle(shotToolRect, iconRect, "红框", "矩形框标注（选区后默认）")
+				toolToggle(shotToolLine, iconLine, "线条", "直线标注")
+				toolToggle(shotToolArrow, iconArrow, "箭头", "箭头标注")
+				toolToggle(shotToolFreehand, iconPen, "画笔", "手写涂鸦画笔")
+				toolToggle(shotToolText, iconTextT, "文字", "点击画面输入文字标注")
+
+				ui.Box().Style(styleDividerV)
+
+				// Compact color swatches
+				ui.Row().Style(s.Gap(4), s.Padding(0, 3), s.Align(s.Center)).Children(func() {
+					for i, sw := range shotPalette {
+						idx := i
+						swHex := sw.Hex
+						swName := sw.Name
+						ui.ButtonBase().Label("颜色: " + swName).Style(
+							s.Width(16), s.Height(16), s.Radius(8),
+							s.Align(s.Center), s.Justify(s.Center),
+							s.Cursor(s.CursorPointer),
+							s.BorderWidth(2),
+							s.Dynamic(func() s.Attr {
+								if colorIdx.Get() == idx {
+									return s.BorderColor(s.Hex("#ffffff"))
+								}
+								return s.BorderColor(s.Transparent)
+							}),
+						).Tooltip("标注颜色: " + swName).OnClick(func() {
+							colorIdx.Set(idx)
+						}).Children(func() {
+							ui.Box().Style(s.Width(10), s.Height(10), s.Radius(5), s.Background(s.Hex(swHex)))
+						})
+					}
+				})
+
+				ui.Show(func() bool {
+					editRev.Get()
+					return len(sess.Annotations) > 0
+				}, func() {
+					iconBtn(iconUndo, "撤销标注", "撤销上一步标注 ("+ui.ShortcutText(ui.Cmd, ui.KeyZ)+")", true, undoAnnotation)
+				})
+
+				ui.Box().Style(styleDividerV)
+
+				iconBtn(iconSave, "保存", "另存为 PNG ("+ui.ShortcutText(ui.Cmd, ui.KeyS)+")", false, func() {
 					finishWith(cbs.OnSave)
 				})
-				toolBtn(iconCopy, "复制", "复制到剪贴板 ("+ui.ShortcutText(ui.Cmd, ui.KeyC)+")", func() {
+				iconBtn(iconCopy, "复制", "复制到剪贴板 ("+ui.ShortcutText(ui.Cmd, ui.KeyC)+")", false, func() {
 					finishWith(cbs.OnCopy)
 				})
 
 				ui.PrimaryButton("完成").Style(s.Height(26), s.Padding(0, 12), s.FontSize(11)).
-					Tooltip("插入到当前文档 (Enter / 双击选区)").
+					Tooltip("保存并插入到当前文档 (双击选区 / Enter)").
 					OnClick(func() { finishWith(cbs.OnInsert) })
 
 				iconBtn(iconClose, "取消截图", "取消 (Esc)", true, func() {

@@ -9,7 +9,7 @@ import (
 )
 
 func shouldHideWindowForCapture(mode CaptureMode) bool {
-	return mode == CaptureFullScreen || mode == CaptureDelayed
+	return mode == CaptureRegionHide || mode == CaptureFullScreen || mode == CaptureDelayed
 }
 
 func useFullScreenSnipOverlay(_ CaptureMode) bool {

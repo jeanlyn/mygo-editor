@@ -11,12 +11,12 @@ import (
 	"github.com/egoist/mygo"
 )
 
-func shouldHideWindowForCapture(_ CaptureMode) bool {
-	return true
+func shouldHideWindowForCapture(mode CaptureMode) bool {
+	return mode == CaptureRegionHide || mode == CaptureFullScreen || mode == CaptureDelayed
 }
 
 func useFullScreenSnipOverlay(mode CaptureMode) bool {
-	return mode == CaptureRegion
+	return mode == CaptureRegion || mode == CaptureRegionHide
 }
 
 // overlayWindowRect uses WorkArea on macOS so a non-fullscreen always-on-top
@@ -46,7 +46,7 @@ func captureScreenPlatform(mode CaptureMode, disp *mygo.Display) ([]byte, error)
 	}
 
 	args := []string{"-x", "-t", "png"}
-	if mode == CaptureRegion && disp != nil {
+	if (mode == CaptureRegion || mode == CaptureRegionHide) && disp != nil {
 		r := overlayWindowRect(*disp)
 		if r.Width > 0 && r.Height > 0 {
 			args = append(args, "-R", fmt.Sprintf("%d,%d,%d,%d", r.X, r.Y, r.Width, r.Height))
