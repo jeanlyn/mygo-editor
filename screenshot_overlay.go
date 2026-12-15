@@ -60,12 +60,13 @@ func (e *editorWindow) openSnipOverlay(sess *screenshotSession, disp mygo.Displa
 		},
 	}
 
-	pos := mygo.Point{X: disp.Bounds.X, Y: disp.Bounds.Y}
+	rect := overlayWindowRect(disp)
+	pos := mygo.Point{X: rect.X, Y: rect.Y}
 	overlayWin = mygo.NewWindow(mygo.WindowOptions{
 		Title:             "区域截图",
 		Position:          &pos,
-		Width:             disp.Bounds.Width,
-		Height:            disp.Bounds.Height,
+		Width:             rect.Width,
+		Height:            rect.Height,
 		Frameless:         true,
 		AlwaysOnTop:       true,
 		DisableResize:     true,

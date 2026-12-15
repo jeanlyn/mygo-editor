@@ -8,20 +8,26 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 
 	"github.com/egoist/mygo"
 )
 
-func shouldHideWindowForCapture(mode CaptureMode) bool {
-	return mode == CaptureFullScreen || mode == CaptureDelayed
+func shouldHideWindowForCapture(_ CaptureMode) bool {
+	return true
 }
 
-func useFullScreenSnipOverlay(_ CaptureMode) bool {
-	return false
+func useFullScreenSnipOverlay(mode CaptureMode) bool {
+	return mode == CaptureRegion
 }
 
-func captureScreenPlatform(mode CaptureMode, _ *mygo.Display) ([]byte, error) {
+func overlayWindowRect(disp mygo.Display) mygo.Rectangle {
+	if disp.Bounds.Width > 0 && disp.Bounds.Height > 0 {
+		return disp.Bounds
+	}
+	return disp.WorkArea
+}
+
+func captureScreenPlatform(mode CaptureMode, disp *mygo.Display) ([]byte, error) {
 	tmpFile, err := os.CreateTemp("", "mygo-shot-*.png")
 	if err != nil {
 		return nil, err
@@ -31,8 +37,9 @@ func captureScreenPlatform(mode CaptureMode, _ *mygo.Display) ([]byte, error) {
 	_ = os.Remove(tmpPath)
 	defer os.Remove(tmpPath)
 
-	if mode == CaptureRegion {
-		if ok, err := tryLinuxRegionCapture(tmpPath); ok {
+	if mode == CaptureRegion && disp != nil {
+		r := overlayWindowRect(*disp)
+		if ok, err := tryLinuxGeometryCapture(r, tmpPath); ok {
 			if err != nil {
 				return nil, err
 			}
@@ -46,47 +53,29 @@ func captureScreenPlatform(mode CaptureMode, _ *mygo.Display) ([]byte, error) {
 		}
 		return readTempShot(tmpPath)
 	}
-	return nil, errors.New("未找到可用的 Linux 截图工具；请安装 grim(+slurp)、gnome-screenshot、scrot 或 imagemagick")
+	return nil, errors.New("未找到可用的 Linux 截图工具；请安装 grim、gnome-screenshot、xfce4-screenshooter、scrot 或 imagemagick")
 }
 
-func tryLinuxRegionCapture(outPath string) (bool, error) {
-	// Wayland: grim + slurp
-	if grim, err := exec.LookPath("grim"); err == nil {
-		if slurp, err := exec.LookPath("slurp"); err == nil {
-			geomBytes, err := exec.Command(slurp).Output()
-			if err != nil {
-				return true, ErrCaptureCanceled
-			}
-			geom := strings.TrimSpace(string(geomBytes))
-			if geom == "" {
-				return true, ErrCaptureCanceled
-			}
-			if out, err := exec.Command(grim, "-g", geom, outPath).CombinedOutput(); err != nil {
-				return true, fmt.Errorf("grim 截图失败: %v (%s)", err, string(out))
-			}
-			return true, nil
+// tryLinuxGeometryCapture captures only the target display when grim (Wayland)
+// or ImageMagick import (X11) supports explicit geometry so multi-monitor 1:1
+// overlays align cleanly.
+func tryLinuxGeometryCapture(r mygo.Rectangle, outPath string) (bool, error) {
+	if r.Width <= 0 || r.Height <= 0 {
+		return false, nil
+	}
+	if p, err := exec.LookPath("grim"); err == nil {
+		geom := fmt.Sprintf("%d,%d %dx%d", r.X, r.Y, r.Width, r.Height)
+		if out, err := exec.Command(p, "-g", geom, outPath).CombinedOutput(); err != nil {
+			return true, fmt.Errorf("grim 截图失败: %v (%s)", err, string(out))
 		}
+		return true, nil
 	}
-	type tool struct {
-		bin  string
-		args []string
-	}
-	tools := []tool{
-		{"gnome-screenshot", []string{"-a", "-f", outPath}},
-		{"xfce4-screenshooter", []string{"-r", "-s", outPath}},
-		{"scrot", []string{"-s", outPath}},
-		{"import", []string{outPath}},
-	}
-	for _, t := range tools {
-		if p, err := exec.LookPath(t.bin); err == nil {
-			if err := exec.Command(p, t.args...).Run(); err != nil {
-				if _, stErr := os.Stat(outPath); os.IsNotExist(stErr) {
-					return true, ErrCaptureCanceled
-				}
-				return true, fmt.Errorf("%s 截图失败: %w", t.bin, err)
-			}
-			return true, nil
+	if p, err := exec.LookPath("import"); err == nil {
+		crop := fmt.Sprintf("%dx%d+%d+%d", r.Width, r.Height, r.X, r.Y)
+		if out, err := exec.Command(p, "-window", "root", "-crop", crop, outPath).CombinedOutput(); err != nil {
+			return true, fmt.Errorf("import 截图失败: %v (%s)", err, string(out))
 		}
+		return true, nil
 	}
 	return false, nil
 }
@@ -106,7 +95,7 @@ func tryLinuxFullCapture(outPath string) (bool, error) {
 	for _, t := range tools {
 		if p, err := exec.LookPath(t.bin); err == nil {
 			if out, err := exec.Command(p, t.args...).CombinedOutput(); err != nil {
-				return true, fmt.Errorf("%s 全屏截图失败: %v (%s)", t.bin, err, string(out))
+				return true, fmt.Errorf("%s 截屏失败: %v (%s)", t.bin, err, string(out))
 			}
 			return true, nil
 		}

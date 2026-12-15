@@ -11,15 +11,24 @@ import (
 	"github.com/egoist/mygo"
 )
 
-func shouldHideWindowForCapture(mode CaptureMode) bool {
-	return mode == CaptureFullScreen || mode == CaptureDelayed
+func shouldHideWindowForCapture(_ CaptureMode) bool {
+	return true
 }
 
-func useFullScreenSnipOverlay(_ CaptureMode) bool {
-	return false
+func useFullScreenSnipOverlay(mode CaptureMode) bool {
+	return mode == CaptureRegion
 }
 
-func captureScreenPlatform(mode CaptureMode, _ *mygo.Display) ([]byte, error) {
+// overlayWindowRect uses WorkArea on macOS so a non-fullscreen always-on-top
+// window aligns 1:1 with screencapture -R without being shifted by the menu bar.
+func overlayWindowRect(disp mygo.Display) mygo.Rectangle {
+	if disp.WorkArea.Width > 0 && disp.WorkArea.Height > 0 {
+		return disp.WorkArea
+	}
+	return disp.Bounds
+}
+
+func captureScreenPlatform(mode CaptureMode, disp *mygo.Display) ([]byte, error) {
 	tmpFile, err := os.CreateTemp("", "mygo-shot-*.png")
 	if err != nil {
 		return nil, err
@@ -36,19 +45,17 @@ func captureScreenPlatform(mode CaptureMode, _ *mygo.Display) ([]byte, error) {
 		}
 	}
 
-	var args []string
-	switch mode {
-	case CaptureRegion:
-		// Interactive selection (-i) without sound (-x) in PNG format.
-		args = []string{"-i", "-x", "-t", "png", tmpPath}
-	default:
-		args = []string{"-x", "-t", "png", tmpPath}
+	args := []string{"-x", "-t", "png"}
+	if mode == CaptureRegion && disp != nil {
+		r := overlayWindowRect(*disp)
+		if r.Width > 0 && r.Height > 0 {
+			args = append(args, "-R", fmt.Sprintf("%d,%d,%d,%d", r.X, r.Y, r.Width, r.Height))
+		}
 	}
+	args = append(args, tmpPath)
 
 	cmd := exec.Command(bin, args...)
 	if out, err := cmd.CombinedOutput(); err != nil {
-		// On macOS, pressing Esc during interactive capture can exit with non-zero
-		// or leave no file behind.
 		if _, statErr := os.Stat(tmpPath); os.IsNotExist(statErr) {
 			return nil, ErrCaptureCanceled
 		}

@@ -90,6 +90,13 @@ func useFullScreenSnipOverlay(mode CaptureMode) bool {
 	return mode == CaptureRegion
 }
 
+func overlayWindowRect(disp mygo.Display) mygo.Rectangle {
+	if disp.Bounds.Width > 0 && disp.Bounds.Height > 0 {
+		return disp.Bounds
+	}
+	return disp.WorkArea
+}
+
 // captureScreenPlatform captures the target display (or virtual desktop) on
 // Windows using pure-Go Win32 GDI (CreateDIBSection + BitBlt + GdiFlush).
 func captureScreenPlatform(_ CaptureMode, disp *mygo.Display) ([]byte, error) {
