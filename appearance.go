@@ -952,6 +952,7 @@ func (e *editorWindow) paletteView() {
 			{ID: "find", Title: "查找文本", Keywords: "find search", Shortcut: command.Shortcut{Mods: ui.Cmd, Key: ui.KeyF}},
 			{ID: "replace", Title: "查找并替换", Keywords: "replace substitute", Shortcut: command.Shortcut{Mods: ui.Cmd | ui.Alt, Key: ui.KeyF}},
 			{ID: "goto", Title: "跳转到指定行", Keywords: "goto line jump", Shortcut: command.Shortcut{Mods: ui.Ctrl, Key: ui.KeyG}},
+			{ID: "complete", Title: "触发代码补全 / Markdown 模板", Detail: "显示当前语言关键字、代码片段与标识符建议", Keywords: "autocomplete completion snippet suggest", Shortcut: command.Shortcut{Mods: ui.Ctrl, Key: ui.KeySpace}},
 			{ID: "sidebar", Title: sidebarLabel, Keywords: "sidebar tree explorer", Shortcut: command.Shortcut{Mods: ui.Cmd, Key: ui.KeyB}},
 			{ID: "wrap", Title: "切换自动换行", Keywords: "wrap soft wrap", Shortcut: command.Shortcut{Mods: ui.Alt, Key: ui.KeyZ}},
 			{ID: "eol", Title: "切换换行符 (LF / CRLF)", Keywords: "line ending lf crlf"},
@@ -1029,6 +1030,8 @@ func (e *editorWindow) paletteView() {
 			e.command(editor.FindReplace)
 		case id == "goto":
 			e.command(editor.GoToLine)
+		case id == "complete":
+			e.command(editor.ShowCompletions)
 		case id == "sidebar":
 			e.toggleSidebar()
 		case id == "wrap":

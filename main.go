@@ -347,6 +347,20 @@ func (e *editorWindow) configureTabEditor(t *editorTab) {
 			m.Item("插入表格").OnClick(e.insertMarkdownTable)
 		}
 	}
+	t.Code.OnCompletion = func(r editor.CompletionRequest) {
+		if e.busy {
+			return
+		}
+		start, items := e.buildCompletions(t, r)
+		if len(items) > 0 {
+			t.Code.ShowCompletions(start, items)
+		}
+	}
+	t.Code.OnHover = func(r editor.HoverRequest) {
+		if !e.busy {
+			e.onEditorHover(t, r)
+		}
+	}
 	applyTabLanguage(t)
 }
 
@@ -748,6 +762,7 @@ func (e *editorWindow) setupMenu() {
 			menuItem("查找", "CmdOrCtrl+F", func() { e.command(editor.Find) }),
 			menuItem("替换", "CmdOrCtrl+Alt+F", func() { e.command(editor.FindReplace) }),
 			menuItem("跳转行", "Ctrl+G", func() { e.command(editor.GoToLine) }),
+			menuItem("触发代码补全", "Ctrl+Space", func() { e.command(editor.ShowCompletions) }),
 			{Type: mygo.MenuItemSeparator},
 			menuItem("切换行注释", "CmdOrCtrl+/", func() { e.command(editor.ToggleComment) }),
 			menuItem("缩进", "CmdOrCtrl+]", func() { e.command(editor.Indent) }),
